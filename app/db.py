@@ -1,0 +1,1097 @@
+"""Postgres access via asyncpg.
+
+Why raw SQL + asyncpg instead of an ORM: the hot path (deduct entry,
+join a table, pay a winner) must be a single atomic statement, so two
+concurrent bets can never double-spend. Every balance change is
+`UPDATE ... WHERE balance >= amount` and the caller checks rowcount.
+"""
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from typing import Any, Optional
+from uuid import UUID
+
+import asyncpg
+
+from .config import settings
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    telegram_id BIGINT PRIMARY KEY,
+    username TEXT,
+    first_name TEXT,
+    balance BIGINT NOT NULL DEFAULT 10000,
+    bank_account TEXT,
+    last_daily_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- Migration for DBs created before 2026-12-11 18:06 (Saeed: «تغییر شماره حساب» button).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS bank_account TEXT;
+
+CREATE TABLE IF NOT EXISTS tables (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    chat_id BIGINT NOT NULL,
+    creator_id BIGINT NOT NULL REFERENCES users(telegram_id),
+    mode TEXT NOT NULL CHECK (mode IN ('2', '3', '2v2')),
+    entry_amount BIGINT NOT NULL CHECK (entry_amount > 0),
+    prize BIGINT NOT NULL CHECK (prize > 0),
+    status TEXT NOT NULL DEFAULT 'open'
+        CHECK (status IN ('open', 'playing', 'finished', 'cancelled', 'expired')),
+    panel_message_id BIGINT,
+    table_message_id BIGINT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tables_status_expires
+    ON tables (status, expires_at);
+
+CREATE TABLE IF NOT EXISTS table_players (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    table_id UUID NOT NULL REFERENCES tables(id) ON DELETE CASCADE,
+    user_id BIGINT NOT NULL REFERENCES users(telegram_id),
+    slot INT NOT NULL CHECK (slot >= 1 AND slot <= 4),
+    team INT NOT NULL DEFAULT 1 CHECK (team IN (1, 2)),
+    rounds JSONB NOT NULL DEFAULT '[]'::jsonb,
+    total_score INT NOT NULL DEFAULT 0,
+    joined_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (table_id, user_id),
+    UNIQUE (table_id, slot)
+);
+CREATE INDEX IF NOT EXISTS idx_players_table ON table_players (table_id);
+
+CREATE TABLE IF NOT EXISTS transactions (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(telegram_id),
+    table_id UUID REFERENCES tables(id),
+    kind TEXT NOT NULL,
+    amount BIGINT NOT NULL,
+    balance_after BIGINT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_tx_user ON transactions (user_id, created_at DESC);
+
+-- Admin panel (Saeed, 2026-12-11 ~21:11 Tehran): bot admins set from
+-- the /admin panel. The owner (OWNER_ID) is NOT in this table — he
+-- always has admin access and can never be removed from here.
+CREATE TABLE IF NOT EXISTS admins (
+    telegram_id BIGINT PRIMARY KEY,
+    added_by BIGINT NOT NULL,
+    added_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Tiny key/value store for bot-wide switches that must survive a
+-- restart (maintenance mode). One row per key.
+CREATE TABLE IF NOT EXISTS bot_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Withdrawal review (admin panel expansion, Saeed 2026-12-11 ~21:31):
+-- a withdrawal is a transactions row of kind 'withdraw'; its review
+-- state lives on the same row. NULL = still pending review.
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS review_status TEXT
+    CHECK (review_status IS NULL OR review_status IN ('approved', 'rejected'));
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS reviewed_by BIGINT;
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;
+
+-- Withdrawal request numbers (Saeed, 2026-12-12 ~00:16 Tehran):
+-- withdrawal requests are numbered sequentially from #1 — NOT the
+-- transactions id (a BIGSERIAL shared by entries, wins, refunds...,
+-- which is why the old numbers looked like 2577). A dedicated
+-- sequence hands out the numbers; the number is stored on the
+-- transactions row so the admin panel and the user-facing message
+-- show the same #N. Rows created before this column existed keep
+-- withdraw_no NULL (they never showed a number anywhere).
+CREATE SEQUENCE IF NOT EXISTS withdraw_no_seq START WITH 1;
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS withdraw_no BIGINT;
+
+-- Banned users (admin panel expansion, Saeed 2026-12-11 ~21:31).
+-- A banned user cannot play, join, spin or use the bank; admins can
+-- still open the panel (the ban is about playing, not admin work).
+-- Profile/history/tickets + mini games (Saeed, 2026-12-12 ~09:31;
+-- coin flip removed ~09:39, restored ~09:42 with bowling /
+-- basketball / dart added): tables.game distinguishes wheel /
+-- dice / bowling / basketball / dart / coin duels (same entry,
+-- join, 90/10 payout and tie-refund machinery). coin_side is the
+-- table creator's pick (شیر/خط); the joiner gets the other side.
+ALTER TABLE tables ADD COLUMN IF NOT EXISTS game TEXT NOT NULL DEFAULT 'wheel';
+ALTER TABLE tables ADD COLUMN IF NOT EXISTS coin_side TEXT;
+CREATE TABLE IF NOT EXISTS support_tickets (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(telegram_id),
+    message TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open'
+        CHECK (status IN ('open', 'answered', 'closed')),
+    admin_reply TEXT,
+    answered_by BIGINT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    answered_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_tickets_status ON support_tickets (status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS banned_users (
+    telegram_id BIGINT PRIMARY KEY,
+    reason TEXT,
+    banned_by BIGINT NOT NULL,
+    banned_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+"""
+
+_pool: Optional[asyncpg.Pool] = None
+
+
+async def init_pool() -> asyncpg.Pool:
+    global _pool
+    if _pool is None:
+        _pool = await asyncpg.create_pool(settings.database_url, min_size=2, max_size=20)
+        async with _pool.acquire() as conn:
+            await conn.execute(SCHEMA)
+    return _pool
+
+
+async def close_pool() -> None:
+    global _pool
+    if _pool is not None:
+        await _pool.close()
+        _pool = None
+
+
+def pool() -> asyncpg.Pool:
+    assert _pool is not None, "DB pool not initialised — call init_pool() first"
+    return _pool
+
+
+# --- users -----------------------------------------------------------------
+
+async def ensure_user(telegram_id: int, username: str | None, first_name: str | None) -> dict:
+    """Get or create a user, crediting START_BALANCE on first sight."""
+    async with pool().acquire() as conn:
+        row = await conn.fetchrow(
+            """
+            INSERT INTO users (telegram_id, username, first_name, balance)
+            VALUES ($1, $2, $3, $4)
+            ON CONFLICT (telegram_id) DO UPDATE
+              SET username = EXCLUDED.username,
+                  first_name = EXCLUDED.first_name,
+                  updated_at = now()
+            RETURNING telegram_id, username, first_name, balance, bank_account, last_daily_at
+            """,
+            telegram_id, username, first_name, settings.start_balance,
+        )
+        return dict(row)
+
+
+async def set_bank_account(telegram_id: int, account: str) -> None:
+    """Save the player's own (registered) bank account number.
+
+    Added 2026-12-11 ~18:06 Tehran for the «تغییر شماره حساب» button
+    in the casino bot's `بانک` panel (Saeed). This is the player's
+    account — card-to-card must come from it — NOT the intermediary
+    account (445566778899) shown in the deposit guide.
+    """
+    async with pool().acquire() as conn:
+        await conn.execute(
+            "UPDATE users SET bank_account = $2, updated_at = now()"
+            " WHERE telegram_id = $1",
+            telegram_id, account,
+        )
+
+
+async def get_balance(telegram_id: int) -> int:
+    async with pool().acquire() as conn:
+        row = await conn.fetchrow("SELECT balance FROM users WHERE telegram_id = $1", telegram_id)
+        return int(row["balance"]) if row else 0
+
+
+async def deduct(telegram_id: int, amount: int, kind: str, table_id: UUID | None = None) -> int | None:
+    """Atomically deduct `amount` if the balance covers it.
+
+    Returns the new balance, or None if funds are insufficient.
+    This single statement is the double-spend guard.
+    """
+    async with pool().acquire() as conn:
+        async with conn.transaction():
+            row = await conn.fetchrow(
+                """
+                UPDATE users SET balance = balance - $2, updated_at = now()
+                WHERE telegram_id = $1 AND balance >= $2
+                RETURNING balance
+                """,
+                telegram_id, amount,
+            )
+            if row is None:
+                return None
+            new_balance = int(row["balance"])
+            await conn.execute(
+                "INSERT INTO transactions (user_id, table_id, kind, amount, balance_after)"
+                " VALUES ($1, $2, $3, $4, $5)",
+                telegram_id, table_id, kind, -amount, new_balance,
+            )
+            return new_balance
+
+
+async def credit(telegram_id: int, amount: int, kind: str, table_id: UUID | None = None) -> int:
+    async with pool().acquire() as conn:
+        async with conn.transaction():
+            row = await conn.fetchrow(
+                "UPDATE users SET balance = balance + $2, updated_at = now()"
+                " WHERE telegram_id = $1 RETURNING balance",
+                telegram_id, amount,
+            )
+            new_balance = int(row["balance"])
+            await conn.execute(
+                "INSERT INTO transactions (user_id, table_id, kind, amount, balance_after)"
+                " VALUES ($1, $2, $3, $4, $5)",
+                telegram_id, table_id, kind, amount, new_balance,
+            )
+            return new_balance
+
+
+async def withdraw_deduct(telegram_id: int, amount: int) -> tuple[int, int] | None:
+    """Deduct a withdrawal amount and register the request, atomically.
+
+    Same double-spend guard as deduct(): the balance UPDATE only
+    succeeds when the balance covers the amount. In the SAME
+    transaction the next sequential withdrawal number is taken from
+    withdraw_no_seq (starts at #1 — Saeed, 2026-12-12 ~00:16
+    Tehran: numbers must be sequential from #1, NOT the shared
+    transactions id, which is why old numbers looked like 2577)
+    and stored on the transactions row. Returns (new_balance,
+    withdraw_no), or None when funds are insufficient — in that
+    case no number is consumed and no row is written.
+    """
+    async with pool().acquire() as conn:
+        async with conn.transaction():
+            row = await conn.fetchrow(
+                """
+                UPDATE users SET balance = balance - $2, updated_at = now()
+                WHERE telegram_id = $1 AND balance >= $2
+                RETURNING balance
+                """,
+                telegram_id, amount,
+            )
+            if row is None:
+                return None
+            new_balance = int(row["balance"])
+            withdraw_no = await conn.fetchval("SELECT nextval('withdraw_no_seq')")
+            await conn.execute(
+                "INSERT INTO transactions (user_id, kind, amount, balance_after, withdraw_no)"
+                " VALUES ($1, 'withdraw', $2, $3, $4)",
+                telegram_id, -amount, new_balance, int(withdraw_no),
+            )
+            return new_balance, int(withdraw_no)
+
+
+async def transfer(sender_id: int, recipient_id: int, amount: int,
+                   fee: int) -> tuple[int, int] | None:
+    """Move میو پوینت from one player to another, atomically.
+
+    Saeed, 2026-12-12 ~08:48 Tehran: «انتقال میو پوینت 10م» as a
+    reply to the recipient — the recipient gets the FULL amount and
+    the fee (10%) is charged on top to the sender, so the sender
+    is deducted amount + fee in total.
+
+    Both user rows are locked FOR UPDATE in telegram_id order
+    (so two opposite-direction transfers can never deadlock), the
+    sender's balance is checked against amount + fee under that
+    lock — the same double-spend guard as deduct() /
+    withdraw_deduct(), just spanning two rows — and only then are
+    both balances updated, all in ONE transaction. Returns
+    (sender_new_balance, recipient_new_balance), or None when the
+    sender cannot cover amount + fee (nothing is deducted then).
+    Both users must already exist (handlers ensure_user() first);
+    a missing row raises ValueError.
+
+    Ledger rows use kinds 'transfer_out' / 'transfer_fee' /
+    'transfer_in' — deliberately NOT 'entry' / 'win', so transfers
+    never pollute the leaderboard (شکارچی‌های برد counts 'win',
+    دل‌گنده‌ها counts 'entry', پرقمارترین‌ها counts table_players)
+    or the admin entry-volume stat. میولدارها is balance-based and
+    naturally reflects transfers.
+    """
+    total = amount + fee
+    async with pool().acquire() as conn:
+        async with conn.transaction():
+            rows = await conn.fetch(
+                "SELECT telegram_id, balance FROM users"
+                " WHERE telegram_id = ANY($1)"
+                " ORDER BY telegram_id FOR UPDATE",
+                [sender_id, recipient_id],
+            )
+            balances = {int(r["telegram_id"]): int(r["balance"]) for r in rows}
+            if sender_id not in balances or recipient_id not in balances:
+                raise ValueError("user_not_found")
+            if balances[sender_id] < total:
+                return None
+            sender_balance = balances[sender_id] - total
+            recipient_balance = balances[recipient_id] + amount
+            await conn.execute(
+                "UPDATE users SET balance = $2, updated_at = now()"
+                " WHERE telegram_id = $1",
+                sender_id, sender_balance,
+            )
+            await conn.execute(
+                "UPDATE users SET balance = $2, updated_at = now()"
+                " WHERE telegram_id = $1",
+                recipient_id, recipient_balance,
+            )
+            # balance_after keeps a running ledger: after the amount
+            # part, then after the fee part.
+            await conn.execute(
+                "INSERT INTO transactions (user_id, kind, amount, balance_after)"
+                " VALUES ($1, 'transfer_out', $2, $3)",
+                sender_id, -amount, sender_balance + fee,
+            )
+            if fee:
+                await conn.execute(
+                    "INSERT INTO transactions (user_id, kind, amount, balance_after)"
+                    " VALUES ($1, 'transfer_fee', $2, $3)",
+                    sender_id, -fee, sender_balance,
+                )
+            await conn.execute(
+                "INSERT INTO transactions (user_id, kind, amount, balance_after)"
+                " VALUES ($1, 'transfer_in', $2, $3)",
+                recipient_id, amount, recipient_balance,
+            )
+            return sender_balance, recipient_balance
+
+
+async def claim_daily(telegram_id: int) -> tuple[bool, int]:
+    """Pay DAILY_BONUS if the cooldown has passed. Returns (paid, balance)."""
+    async with pool().acquire() as conn:
+        async with conn.transaction():
+            row = await conn.fetchrow(
+                "SELECT balance, last_daily_at FROM users WHERE telegram_id = $1 FOR UPDATE",
+                telegram_id,
+            )
+            if row is None:
+                return False, 0
+            last = row["last_daily_at"]
+            now = datetime.now(timezone.utc)
+            if last is not None:
+                elapsed_h = (now - last).total_seconds() / 3600
+                if elapsed_h < settings.daily_cooldown_hours:
+                    return False, int(row["balance"])
+            new_balance = await credit(telegram_id, settings.daily_bonus, "daily_bonus")
+            await conn.execute(
+                "UPDATE users SET last_daily_at = now() WHERE telegram_id = $1", telegram_id
+            )
+            return True, new_balance
+
+
+# --- tables ----------------------------------------------------------------
+
+def _table_dict(row: asyncpg.Record) -> dict:
+    d = dict(row)
+    d["id"] = str(d["id"])
+    return d
+
+
+async def create_table(chat_id: int, creator_id: int, mode: str, entry: int,
+                       panel_message_id: int | None = None,
+                       game: str = "wheel",
+                       coin_side: str | None = None) -> dict:
+    """Create an open table and deduct the creator's entry in one transaction.
+
+    Prize: 2 players -> 2x entry, 3 players -> 3x entry,
+    2 Vs 2 -> 4x entry (split between the two winners).
+    """
+    players = {"2": 2, "3": 3, "2v2": 4}[mode]
+    if entry < settings.min_entry:
+        raise ValueError("below_min_entry")
+    prize = entry * players
+    expires_at = datetime.now(timezone.utc).timestamp() + settings.table_ttl_seconds
+    async with pool().acquire() as conn:
+        async with conn.transaction():
+            # Deduct first — if this fails the table is never created.
+            row = await conn.fetchrow(
+                "UPDATE users SET balance = balance - $2, updated_at = now()"
+                " WHERE telegram_id = $1 AND balance >= $2 RETURNING balance",
+                creator_id, entry,
+            )
+            if row is None:
+                raise ValueError("insufficient_balance")
+            table = await conn.fetchrow(
+                """
+                INSERT INTO tables (chat_id, creator_id, mode, entry_amount, prize,
+                                    status, panel_message_id, expires_at, game,
+                                    coin_side)
+                VALUES ($1, $2, $3, $4, $5, 'open', $6,
+                        to_timestamp($7), $8, $9)
+                RETURNING *
+                """,
+                chat_id, creator_id, mode, entry, prize, panel_message_id,
+                expires_at, game, coin_side,
+            )
+            await conn.execute(
+                "INSERT INTO transactions (user_id, table_id, kind, amount, balance_after)"
+                " VALUES ($1, $2, 'entry', $3, $4)",
+                creator_id, table["id"], -entry, int(row["balance"]),
+            )
+            await conn.execute(
+                "INSERT INTO table_players (table_id, user_id, slot, team)"
+                " VALUES ($1, $2, 1, 1)",
+                table["id"], creator_id,
+            )
+            return _table_dict(table)
+
+
+async def get_table(table_id: str) -> dict | None:
+    async with pool().acquire() as conn:
+        row = await conn.fetchrow("SELECT * FROM tables WHERE id = $1", UUID(table_id))
+        return _table_dict(row) if row else None
+
+
+async def get_table_by_message(chat_id: int, message_id: int) -> dict | None:
+    """Find a table by its table message — used for 🎰 dice replies."""
+    async with pool().acquire() as conn:
+        row = await conn.fetchrow(
+            "SELECT * FROM tables WHERE chat_id = $1 AND table_message_id = $2",
+            chat_id, message_id,
+        )
+        return _table_dict(row) if row else None
+
+
+async def get_players(table_id: str) -> list[dict]:
+    async with pool().acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT * FROM table_players WHERE table_id = $1 ORDER BY slot",
+            UUID(table_id),
+        )
+        return [dict(r, rounds=json.loads(r["rounds"])) for r in rows]
+
+
+async def table_player_count(table_id: str) -> int:
+    async with pool().acquire() as conn:
+        return await conn.fetchval(
+            "SELECT count(*) FROM table_players WHERE table_id = $1", UUID(table_id)
+        )
+
+
+async def required_players(mode: str) -> int:
+    return {"2": 2, "3": 3, "2v2": 4}[mode]
+
+
+async def join_table(table_id: str, user_id: int) -> tuple[bool, str]:
+    """Join an open table, deducting the entry. Returns (ok, reason)."""
+    async with pool().acquire() as conn:
+        async with conn.transaction():
+            table = await conn.fetchrow(
+                "SELECT * FROM tables WHERE id = $1 FOR UPDATE", UUID(table_id)
+            )
+            if table is None:
+                return False, "not_found"
+            if table["status"] != "open":
+                return False, "not_open"
+            if datetime.now(timezone.utc) >= table["expires_at"]:
+                return False, "expired"
+            existing = await conn.fetchrow(
+                "SELECT 1 FROM table_players WHERE table_id = $1 AND user_id = $2",
+                UUID(table_id), user_id,
+            )
+            if existing:
+                return False, "already_joined"
+            count = await conn.fetchval(
+                "SELECT count(*) FROM table_players WHERE table_id = $1", UUID(table_id)
+            )
+            need = {"2": 2, "3": 3, "2v2": 4}[table["mode"]]
+            if count >= need:
+                return False, "full"
+            row = await conn.fetchrow(
+                "UPDATE users SET balance = balance - $2, updated_at = now()"
+                " WHERE telegram_id = $1 AND balance >= $2 RETURNING balance",
+                user_id, int(table["entry_amount"]),
+            )
+            if row is None:
+                return False, "insufficient_balance"
+            await conn.execute(
+                "INSERT INTO transactions (user_id, table_id, kind, amount, balance_after)"
+                " VALUES ($1, $2, 'entry', $3, $4)",
+                user_id, UUID(table_id), -int(table["entry_amount"]), int(row["balance"]),
+            )
+            slot = count + 1
+            # 2 Vs 2: slots 1-2 = team 1, slots 3-4 = team 2. Otherwise team = slot.
+            team = 1 if table["mode"] != "2v2" else (1 if slot <= 2 else 2)
+            if table["mode"] != "2v2":
+                team = slot
+            await conn.execute(
+                "INSERT INTO table_players (table_id, user_id, slot, team)"
+                " VALUES ($1, $2, $3, $4)",
+                UUID(table_id), user_id, slot, team,
+            )
+            if count + 1 >= need:
+                await conn.execute(
+                    "UPDATE tables SET status = 'playing' WHERE id = $1", UUID(table_id)
+                )
+            return True, "joined"
+
+
+async def record_spin(table_id: str, user_id: int, spin_result: dict) -> dict | None:
+    """Record one player's single 🎰 slot spin.
+
+    `spin_result` is wheel.spin_result(value): {"value", "score",
+    "symbols", "symbols_text"}. Each player spins exactly ONCE — the
+    three ⬜⬜⬜ are the slot's three reels, not three rounds.
+    `rounds` stores a 1-element list with that dict, for backwards
+    compatibility with the JSONB column. Returns player row or None
+    if the player is not in the table or already spun.
+    """
+    async with pool().acquire() as conn:
+        async with conn.transaction():
+            row = await conn.fetchrow(
+                "SELECT * FROM table_players WHERE table_id = $1 AND user_id = $2 FOR UPDATE",
+                UUID(table_id), user_id,
+            )
+            if row is None:
+                return None
+            rounds = json.loads(row["rounds"])
+            if len(rounds) >= 1:
+                return None
+            rounds.append(spin_result)
+            updated = await conn.fetchrow(
+                "UPDATE table_players SET rounds = $3::jsonb, total_score = $4"
+                " WHERE table_id = $1 AND user_id = $2 RETURNING *",
+                UUID(table_id), user_id, json.dumps(rounds), int(spin_result["score"]),
+            )
+            return dict(updated, rounds=rounds)
+
+
+async def clear_spin(table_id: str, user_id: int) -> None:
+    """Reset a player's spin. Kept for compatibility — ties are
+    refunded now, not re-spun (Saeed, 2026-12-11)."""
+    async with pool().acquire() as conn:
+        await conn.execute(
+            "UPDATE table_players SET rounds = '[]'::jsonb, total_score = 0"
+            " WHERE table_id = $1 AND user_id = $2",
+            UUID(table_id), user_id,
+        )
+
+
+async def set_table_message(table_id: str, message_id: int) -> None:
+    async with pool().acquire() as conn:
+        await conn.execute(
+            "UPDATE tables SET table_message_id = $2 WHERE id = $1", UUID(table_id), message_id
+        )
+
+
+async def set_table_status(table_id: str, status: str) -> None:
+    async with pool().acquire() as conn:
+        await conn.execute(
+            "UPDATE tables SET status = $2 WHERE id = $1", UUID(table_id), status
+        )
+
+
+async def expired_open_tables() -> list[dict]:
+    async with pool().acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT * FROM tables WHERE status = 'open' AND expires_at <= now()"
+        )
+        return [_table_dict(r) for r in rows]
+
+
+async def refund_table(table_id: str) -> list[int]:
+    """Refund every joined player's entry and mark the table expired/cancelled."""
+    players = await get_players(table_id)
+    refunded: list[int] = []
+    for p in players:
+        table = await get_table(table_id)
+        if table:
+            await credit(int(p["user_id"]), int(table["entry_amount"]), "refund", UUID(table_id))
+            refunded.append(int(p["user_id"]))
+    await set_table_status(table_id, "expired")
+    return refunded
+
+
+# --- admins + bot settings (admin panel, Saeed 2026-12-11) -----------------
+
+async def list_admins() -> list[dict]:
+    """All admins from the admins table (owner is NOT listed here —
+    he always has access and is shown separately in the panel)."""
+    async with pool().acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT telegram_id, added_by, added_at FROM admins ORDER BY added_at"
+        )
+        return [dict(r) for r in rows]
+
+
+async def is_admin_in_db(telegram_id: int) -> bool:
+    async with pool().acquire() as conn:
+        row = await conn.fetchrow(
+            "SELECT 1 FROM admins WHERE telegram_id = $1", telegram_id
+        )
+        return row is not None
+
+
+async def add_admin(telegram_id: int, added_by: int) -> bool:
+    """Add an admin. Returns False if already an admin."""
+    async with pool().acquire() as conn:
+        row = await conn.fetchrow(
+            "INSERT INTO admins (telegram_id, added_by) VALUES ($1, $2)"
+            " ON CONFLICT (telegram_id) DO NOTHING RETURNING telegram_id",
+            telegram_id, added_by,
+        )
+        return row is not None
+
+
+async def remove_admin(telegram_id: int) -> bool:
+    """Remove an admin. Returns False if they were not an admin."""
+    async with pool().acquire() as conn:
+        result = await conn.execute(
+            "DELETE FROM admins WHERE telegram_id = $1", telegram_id
+        )
+        return result != "DELETE 0"
+
+
+async def get_setting(key: str) -> str | None:
+    async with pool().acquire() as conn:
+        row = await conn.fetchrow(
+            "SELECT value FROM bot_settings WHERE key = $1", key
+        )
+        return row["value"] if row else None
+
+
+async def set_setting(key: str, value: str) -> None:
+    async with pool().acquire() as conn:
+        await conn.execute(
+            "INSERT INTO bot_settings (key, value) VALUES ($1, $2)"
+            " ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value,"
+            " updated_at = now()",
+            key, value,
+        )
+
+
+async def delete_setting(key: str) -> None:
+    """Remove a bot_settings row (used to unset a value)."""
+    async with pool().acquire() as conn:
+        await conn.execute("DELETE FROM bot_settings WHERE key = $1", key)
+
+
+# --- withdrawal fee / «واریز بدون بازی» penalty -------------------------
+# Saeed, 2026-12-12: the withdrawal fee is FIXED at 200,000
+# میو پوینت (set ~00:20 Tehran, default in config) and the
+# «واریز بدون بازی» penalty is 0 (zeroed ~13:22 Tehran, was
+# 10%; default in config). Both are stored as RAW
+# STRINGS as Saeed confirms them (e.g. "50000" or "1%") — nothing
+# is computed from them until the values exist. The admin-panel
+# setting wins over the env var; when neither is set (empty) the
+# getters return None and the bot shows «تعیین نشده».
+
+async def get_withdraw_fee() -> str | None:
+    stored = await get_setting("withdraw_fee")
+    if stored:
+        return stored.strip() or None
+    return settings.withdraw_fee.strip() or None
+
+
+async def set_withdraw_fee(value: str | None) -> None:
+    if value and value.strip():
+        await set_setting("withdraw_fee", value.strip())
+    else:
+        await delete_setting("withdraw_fee")
+
+
+async def get_no_play_penalty() -> str | None:
+    stored = await get_setting("no_play_penalty")
+    if stored:
+        return stored.strip() or None
+    return settings.no_play_penalty.strip() or None
+
+
+async def set_no_play_penalty(value: str | None) -> None:
+    if value and value.strip():
+        await set_setting("no_play_penalty", value.strip())
+    else:
+        await delete_setting("no_play_penalty")
+
+
+async def maintenance_on() -> bool:
+    """True when maintenance mode is on (persisted in bot_settings,
+    so it survives a bot restart)."""
+    return await get_setting("maintenance") == "1"
+
+
+async def set_maintenance(on: bool) -> None:
+    await set_setting("maintenance", "1" if on else "0")
+
+
+async def admin_stats() -> dict:
+    """Numbers for the admin panel's «وضعیت هاست» screen."""
+    async with pool().acquire() as conn:
+        users = await conn.fetchval("SELECT count(*) FROM users")
+        open_tables = await conn.fetchval(
+            "SELECT count(*) FROM tables WHERE status = 'open'")
+        playing = await conn.fetchval(
+            "SELECT count(*) FROM tables WHERE status = 'playing'")
+        volume = await conn.fetchval(
+            "SELECT COALESCE(SUM(-amount), 0) FROM transactions"
+            " WHERE kind = 'entry'")
+        withdraws = await conn.fetchval(
+            "SELECT count(*) FROM transactions WHERE kind = 'withdraw'")
+        return {
+            "users": int(users),
+            "open_tables": int(open_tables),
+            "playing_tables": int(playing),
+            "total_entry_volume": int(volume),
+            "withdrawals": int(withdraws),
+        }
+
+
+async def recent_withdrawals(limit: int = 5) -> list[dict]:
+    """Latest withdrawals (already deducted, awaiting admin review).
+
+    Withdrawals have their review state on the transactions row
+    itself (review_status NULL = pending, 'approved' / 'rejected'
+    after an admin decides — see review_withdrawal). The row id is
+    returned so the panel can render ✅ / ❌ buttons per withdrawal.
+    """
+    async with pool().acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT id, user_id, amount, balance_after, created_at,"
+            " withdraw_no, review_status, reviewed_by, reviewed_at"
+            " FROM transactions WHERE kind = 'withdraw'"
+            " ORDER BY created_at DESC LIMIT $1",
+            limit,
+        )
+        return [dict(r) for r in rows]
+
+
+async def review_withdrawal(tx_id: int, admin_id: int, approve: bool) -> dict | None:
+    """Approve or reject a pending withdrawal, atomically.
+
+    The status flip (pending -> approved/rejected) is a single
+    UPDATE guarded by `review_status IS NULL`, so two admins can
+    never review the same withdrawal twice. On reject the deducted
+    amount is refunded to the player's balance in the SAME
+    transaction (kind 'withdraw_refund') — a second reject is a
+    no-op and can never refund twice. Returns the reviewed row
+    (with the refunded balance on reject), or None if it was
+    already reviewed / not found.
+    """
+    async with pool().acquire() as conn:
+        async with conn.transaction():
+            row = await conn.fetchrow(
+                "UPDATE transactions"
+                " SET review_status = $2, reviewed_by = $3, reviewed_at = now()"
+                " WHERE id = $1 AND kind = 'withdraw' AND review_status IS NULL"
+                " RETURNING id, user_id, amount, balance_after",
+                tx_id, "approved" if approve else "rejected", admin_id,
+            )
+            if row is None:
+                return None
+            out = dict(row)
+            if not approve:
+                refund = -int(row["amount"])  # stored negative at deduct time
+                new_bal = await conn.fetchval(
+                    "UPDATE users SET balance = balance + $2, updated_at = now()"
+                    " WHERE telegram_id = $1 RETURNING balance",
+                    int(row["user_id"]), refund,
+                )
+                await conn.execute(
+                    "INSERT INTO transactions (user_id, kind, amount, balance_after)"
+                    " VALUES ($1, 'withdraw_refund', $2, $3)",
+                    int(row["user_id"]), refund, int(new_bal),
+                )
+                out["refunded_balance"] = int(new_bal)
+            return out
+
+
+async def top_players(limit: int = 10) -> list[dict]:
+    """Richest users by balance, for the panel's «برترین‌ها» screen."""
+    async with pool().acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT telegram_id, username, first_name, balance FROM users"
+            " ORDER BY balance DESC LIMIT $1",
+            limit,
+        )
+        return [dict(r) for r in rows]
+
+
+# --- leaderboard (Saeed, 2026-12-11 ~23:41 Tehran) -----------------------
+# Trigger «لیدربرد» (bare — he first said «لیدربرد میویی», then
+# corrected it to bare «لیدربرد» at ~23:47). Four categories, all
+# top-10 by a different number:
+#   شکارچی‌های برد — most total winnings ('win' credits)
+#   پرقمارترین‌ها — most games played (table_players rows)
+#   میولدارها — richest by balance (top_players() above)
+#   دل‌گنده‌ها — biggest bettors: largest TOTAL entry volume
+#     wagered (sum of -amount on 'entry' rows), NOT the biggest
+#     single bet — that is the «دل‌گنده» reading Saeed's panel
+#     implies (the one who stakes the most overall).
+
+async def leaderboard_winners(limit: int = 10) -> list[dict]:
+    """Top winners by TOTAL winnings (sum of 'win' credits)."""
+    async with pool().acquire() as conn:
+        rows = await conn.fetch(
+            """
+            SELECT u.telegram_id, u.username, u.first_name,
+                   COALESCE(SUM(t.amount), 0) AS total_won,
+                   COUNT(*) AS wins
+            FROM users u
+            JOIN transactions t ON t.user_id = u.telegram_id AND t.kind = 'win'
+            GROUP BY u.telegram_id, u.username, u.first_name
+            ORDER BY total_won DESC LIMIT $1
+            """,
+            limit,
+        )
+        return [dict(r) for r in rows]
+
+
+async def leaderboard_games(limit: int = 10) -> list[dict]:
+    """Most games played (table_players rows per user)."""
+    async with pool().acquire() as conn:
+        rows = await conn.fetch(
+            """
+            SELECT u.telegram_id, u.username, u.first_name,
+                   COUNT(*) AS games
+            FROM users u
+            JOIN table_players p ON p.user_id = u.telegram_id
+            GROUP BY u.telegram_id, u.username, u.first_name
+            ORDER BY games DESC LIMIT $1
+            """,
+            limit,
+        )
+        return [dict(r) for r in rows]
+
+
+async def leaderboard_whales(limit: int = 10) -> list[dict]:
+    """Biggest bettors by TOTAL entry volume wagered (sum of the
+    entry amounts they staked across all tables)."""
+    async with pool().acquire() as conn:
+        rows = await conn.fetch(
+            """
+            SELECT u.telegram_id, u.username, u.first_name,
+                   COALESCE(SUM(-t.amount), 0) AS volume,
+                   COUNT(*) AS entries
+            FROM users u
+            JOIN transactions t ON t.user_id = u.telegram_id AND t.kind = 'entry'
+            GROUP BY u.telegram_id, u.username, u.first_name
+            ORDER BY volume DESC LIMIT $1
+            """,
+            limit,
+        )
+        return [dict(r) for r in rows]
+
+
+async def recent_games(limit: int = 10) -> list[dict]:
+    """Last finished tables with their top scorer (the winner, or the
+    top scorer of a tied/refunded table) — for «بازی‌های اخیر»."""
+    async with pool().acquire() as conn:
+        rows = await conn.fetch(
+            """
+            SELECT t.id, t.mode, t.entry_amount, t.prize, t.status,
+                   t.created_at,
+                   w.user_id AS winner_id,
+                   u.first_name AS winner_name, u.username AS winner_username
+            FROM tables t
+            LEFT JOIN LATERAL (
+                SELECT user_id FROM table_players WHERE table_id = t.id
+                ORDER BY total_score DESC LIMIT 1
+            ) w ON true
+            LEFT JOIN users u ON u.telegram_id = w.user_id
+            WHERE t.status = 'finished'
+            ORDER BY t.created_at DESC LIMIT $1
+            """,
+            limit,
+        )
+        return [dict(r) for r in rows]
+
+
+async def user_stats(telegram_id: int) -> dict | None:
+    """One player's full picture for the panel's user lookup:
+    balance, games played, entry volume, withdrawals, banned flag.
+    Returns None when the user has never touched the bot."""
+    async with pool().acquire() as conn:
+        user = await conn.fetchrow(
+            "SELECT telegram_id, username, first_name, balance, bank_account,"
+            " created_at FROM users WHERE telegram_id = $1",
+            telegram_id,
+        )
+        if user is None:
+            return None
+        games = await conn.fetchval(
+            "SELECT count(*) FROM table_players WHERE user_id = $1", telegram_id)
+        volume = await conn.fetchval(
+            "SELECT COALESCE(SUM(-amount), 0) FROM transactions"
+            " WHERE user_id = $1 AND kind = 'entry'",
+            telegram_id)
+        wd = await conn.fetchrow(
+            "SELECT count(*) AS n, COALESCE(SUM(-amount), 0) AS total"
+            " FROM transactions WHERE user_id = $1 AND kind = 'withdraw'",
+            telegram_id)
+        banned = await conn.fetchrow(
+            "SELECT 1 FROM banned_users WHERE telegram_id = $1", telegram_id)
+        return {
+            "user": dict(user),
+            "games": int(games),
+            "entry_volume": int(volume),
+            "withdrawals": int(wd["n"]),
+            "withdrawn_total": int(wd["total"]),
+            "banned": banned is not None,
+        }
+
+
+async def all_user_ids() -> list[int]:
+    """Every user who ever touched the bot — the broadcast audience."""
+    async with pool().acquire() as conn:
+        rows = await conn.fetch("SELECT telegram_id FROM users")
+        return [int(r["telegram_id"]) for r in rows]
+
+
+# --- bans --------------------------------------------------------------------
+
+async def is_banned(telegram_id: int) -> bool:
+    async with pool().acquire() as conn:
+        row = await conn.fetchrow(
+            "SELECT 1 FROM banned_users WHERE telegram_id = $1", telegram_id
+        )
+        return row is not None
+
+
+async def ban_user(telegram_id: int, banned_by: int, reason: str | None) -> bool:
+    """Ban a user. Returns False if already banned."""
+    async with pool().acquire() as conn:
+        row = await conn.fetchrow(
+            "INSERT INTO banned_users (telegram_id, reason, banned_by)"
+            " VALUES ($1, $2, $3)"
+            " ON CONFLICT (telegram_id) DO NOTHING RETURNING telegram_id",
+            telegram_id, reason, banned_by,
+        )
+        return row is not None
+
+
+async def unban_user(telegram_id: int) -> bool:
+    """Unban a user. Returns False if they were not banned."""
+    async with pool().acquire() as conn:
+        result = await conn.execute(
+            "DELETE FROM banned_users WHERE telegram_id = $1", telegram_id
+        )
+        return result != "DELETE 0"
+
+
+async def list_banned() -> list[dict]:
+    async with pool().acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT telegram_id, reason, banned_by, banned_at"
+            " FROM banned_users ORDER BY banned_at"
+        )
+        return [dict(r) for r in rows]
+
+
+# --- profile / history / tickets (Saeed, 2026-12-12 ~09:31) ----------------
+
+async def set_player_score(table_id: str, user_id: int, score: int,
+                           result: dict) -> None:
+    """Store a mini-game result on a player row (rounds = [result])."""
+    async with pool().acquire() as conn:
+        await conn.execute(
+            "UPDATE table_players SET rounds = $3::jsonb, total_score = $4"
+            " WHERE table_id = $1 AND user_id = $2",
+            UUID(table_id), user_id, json.dumps([result]), int(score),
+        )
+
+
+async def profile_stats(telegram_id: int) -> dict | None:
+    """Personal profile: balance, rank, games W/L, wagered/won,
+    biggest win, deposits, withdrawals, transfers in/out."""
+    async with pool().acquire() as conn:
+        user = await conn.fetchrow(
+            "SELECT telegram_id, username, first_name, balance, bank_account,"
+            " created_at FROM users WHERE telegram_id = $1", telegram_id)
+        if user is None:
+            return None
+        rank = await conn.fetchval(
+            "SELECT count(*) + 1 FROM users WHERE balance > $1",
+            int(user["balance"]))
+        agg = await conn.fetchrow(
+            """
+            SELECT
+              COALESCE(SUM(-amount) FILTER (WHERE kind='entry'),0) AS wagered,
+              COALESCE(SUM(amount) FILTER (WHERE kind='win'),0) AS won,
+              COALESCE(MAX(amount) FILTER (WHERE kind='win'),0) AS biggest_win,
+              count(*) FILTER (WHERE kind='win') AS wins,
+              COALESCE(SUM(amount) FILTER (WHERE kind IN
+                  ('deposit','bank_deposit','charge')),0) AS deposits,
+              count(*) FILTER (WHERE kind IN
+                  ('deposit','bank_deposit','charge')) AS deposit_count,
+              COALESCE(SUM(-amount) FILTER (WHERE kind='withdraw'),0) AS withdrawn,
+              count(*) FILTER (WHERE kind='withdraw') AS withdraw_count,
+              COALESCE(SUM(-amount) FILTER (WHERE kind='transfer_out'),0) AS sent,
+              COALESCE(SUM(amount) FILTER (WHERE kind='transfer_in'),0) AS received
+            FROM transactions WHERE user_id = $1
+            """, telegram_id)
+        games = await conn.fetchrow(
+            """
+            SELECT count(*) AS played,
+                   count(*) FILTER (WHERE t.status='finished') AS finished,
+                   count(*) FILTER (WHERE t.status='finished' AND NOT EXISTS
+                       (SELECT 1 FROM transactions x WHERE x.user_id=p.user_id
+                        AND x.table_id=t.id AND x.kind IN ('win','refund')))
+                       AS losses
+            FROM table_players p JOIN tables t ON t.id = p.table_id
+            WHERE p.user_id = $1
+            """, telegram_id)
+        out = dict(user); out.update({k: int(v) for k, v in dict(agg).items()})
+        out.update({k: int(v) for k, v in dict(games).items()})
+        out["rank"] = int(rank)
+        return out
+
+
+async def user_history(telegram_id: int, bank_only: bool = False,
+                       limit: int = 15) -> list[dict]:
+    """Latest ledger rows; bank_only = deposits/withdrawals only."""
+    kinds = ("deposit", "bank_deposit", "charge", "withdraw", "withdraw_refund")
+    async with pool().acquire() as conn:
+        if bank_only:
+            rows = await conn.fetch(
+                "SELECT kind, amount, balance_after, created_at, withdraw_no,"
+                " review_status FROM transactions WHERE user_id=$1"
+                " AND kind = ANY($2) ORDER BY created_at DESC, id DESC LIMIT $3",
+                telegram_id, list(kinds), limit)
+        else:
+            rows = await conn.fetch(
+                "SELECT kind, amount, balance_after, created_at, withdraw_no,"
+                " review_status FROM transactions WHERE user_id=$1"
+                " ORDER BY created_at DESC, id DESC LIMIT $2",
+                telegram_id, limit)
+        return [dict(r) for r in rows]
+
+
+async def create_ticket(user_id: int, message: str) -> int:
+    async with pool().acquire() as conn:
+        return int(await conn.fetchval(
+            "INSERT INTO support_tickets (user_id, message) VALUES ($1,$2)"
+            " RETURNING id", user_id, message))
+
+
+async def open_tickets(limit: int = 10) -> list[dict]:
+    async with pool().acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT t.id, t.user_id, t.message, t.created_at,"
+            " u.first_name, u.username FROM support_tickets t"
+            " JOIN users u ON u.telegram_id=t.user_id"
+            " WHERE t.status='open' ORDER BY t.created_at LIMIT $1", limit)
+        return [dict(r) for r in rows]
+
+
+async def answer_ticket(ticket_id: int, admin_id: int, reply: str) -> dict | None:
+    """Answer an open ticket once (guarded flip); None if already handled."""
+    async with pool().acquire() as conn:
+        row = await conn.fetchrow(
+            "UPDATE support_tickets SET status='answered', admin_reply=$3,"
+            " answered_by=$2, answered_at=now()"
+            " WHERE id=$1 AND status='open' RETURNING id, user_id", 
+            ticket_id, admin_id, reply)
+        return dict(row) if row else None
+
+
+async def close_ticket(ticket_id: int, admin_id: int) -> dict | None:
+    async with pool().acquire() as conn:
+        row = await conn.fetchrow(
+            "UPDATE support_tickets SET status='closed', answered_by=$2,"
+            " answered_at=now() WHERE id=$1 AND status='open'"
+            " RETURNING id, user_id", ticket_id, admin_id)
+        return dict(row) if row else None
