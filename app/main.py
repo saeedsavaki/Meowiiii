@@ -87,7 +87,7 @@ def build_app() -> Application:
     app.add_handler(MessageHandler(
         filters.Dice.SLOT_MACHINE | filters.Dice.DICE
         | filters.Dice.BOWLING | filters.Dice.BASKETBALL
-        | filters.Dice.DART,
+        | filters.Dice.DARTS,
         handlers.on_slot_dice))
     # Plain-text router handles موجودی / قمار / کازینو / جایزه روزانه
     # and replies to the setup panel. Commands are excluded.
