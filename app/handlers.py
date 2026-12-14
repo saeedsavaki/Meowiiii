@@ -1182,11 +1182,76 @@ MINI_GAMES = {
              "می‌گیره؛ بات سکه رو می‌چرخونه و برنده ۹۰٪ پات رو می‌گیره."),
 }
 
+def _amount_presets() -> list[int]:
+    """Glass-button bet amounts (Saeed, 2026-12-14 ~21:00 Tehran:
+    «چرا هنوز میز رو میخاد تو پنل جدا باز کنه ... اگه چنتا دکمه
+    شیشه ای اینجا اضافه کنیم مشکل درست میشه؟»). The game panel
+    used to only SAY «بنویس تاس 5000000», so the player had to
+    type a command and the table landed as a separate message.
+    Presets are multiples of the minimum entry so they follow
+    MIN_ENTRY if it ever changes."""
+    return [settings.min_entry * mult for mult in (1, 2, 4, 10, 20)]
+
+
+def _amount_label(amount: int) -> str:
+    if amount % 1_000_000 == 0:
+        return f"🪙 {amount // 1_000_000} میلیون"
+    return f"🪙 {fmt(amount)}"
+
+
+def _amount_button_rows(callback_for) -> list[list[InlineKeyboardButton]]:
+    """Preset amount buttons, blue/green checkerboard, two per row.
+    ``callback_for(amount)`` builds the callback_data."""
+    buttons = [
+        _btn(_amount_label(amount), callback_for(amount),
+             style="primary" if i % 2 == 0 else "success", emoji="coin")
+        for i, amount in enumerate(_amount_presets())
+    ]
+    return [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
+
+
+def _mini_game_text(game: str, coin_side: str | None = None) -> str:
+    _cmd, _example, howto = MINI_GAMES[game]
+    side_line = f"\nانتخاب تو: {coin_side}" if coin_side else ""
+    return (f"{services.game_label(game)} 🪙\n━━━━━━━━━━━━━━\n"
+            f"مبلغ شرط رو با دکمه‌ها انتخاب کن 👇{side_line}\n"
+            f"حداقل مبلغ شرط: {fmt(settings.min_entry)} میوپوینت\n"
+            f"{howto}")
+
+
+def _mini_game_keyboard(game: str,
+                        coin_side: str | None = None) -> InlineKeyboardMarkup:
+    if game == "coin" and coin_side is None:
+        # شیر یا خط: pick a side first, then the amount panel.
+        return InlineKeyboardMarkup([
+            [_btn("🪙 شیر", "game:coin:side:shir", style="primary",
+                  emoji="coin"),
+             _btn("🪙 خط", "game:coin:side:khat", style="success",
+                  emoji="coin")],
+            [_btn("⬅️ برگرد", "prof:back", style="danger")],
+        ])
+    if game == "coin":
+        side = "shir" if coin_side == "شیر" else "khat"
+        rows = _amount_button_rows(
+            lambda amount: f"game:coin:amt:{side}:{amount}")
+        rows.append([_btn("💸 مبلغ دلخواه", f"game:coin:custom:{side}",
+                          style="success", emoji="money")])
+        rows.append([_btn("⬅️ برگرد", "game:coin", style="danger")])
+    else:
+        rows = _amount_button_rows(
+            lambda amount: f"game:{game}:amt:{amount}")
+        rows.append([_btn("💸 مبلغ دلخواه", f"game:{game}:custom",
+                          style="success", emoji="money")])
+        rows.append([_btn("⬅️ برگرد", "prof:back", style="danger")])
+    return InlineKeyboardMarkup(rows)
+
+
 def _profile_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
         [_btn("🧾 تاریخچه", "prof:history", style="primary"),
          _btn("🏦 تاریخچه بانک", "prof:bank_history", style="success")],
         [_btn("تیکت پشتیبانی", "prof:ticket", style="primary")],
+        [_btn("⬅️ برگرد", "prof:back", style="danger")],
     ])
 
 
@@ -1270,6 +1335,84 @@ async def _ticket_reply(update: Update, context: ContextTypes.DEFAULT_TYPE) -> b
     return True
 
 
+async def _create_mini_table(update: Update,
+                             context: ContextTypes.DEFAULT_TYPE,
+                             user: dict, game: str, amount: int,
+                             panel_message_id: int,
+                             coin_side: str | None = None) -> str | None:
+    """Create a mini-game table INSIDE its panel (the panel message
+    is edited into the table by _send_table). Returns None on
+    success, or a Persian error text. A one-shot Redis lock per
+    panel stops a double-tap on an amount button from creating —
+    and deducting for — two tables."""
+    chat_id = update.effective_chat.id
+    user_id = int(user["telegram_id"])
+    if amount < settings.min_entry:
+        return _min_entry_text()
+    lock_key = f"mini_create:{chat_id}:{panel_message_id}"
+    claimed = await rds.get_redis().set(
+        lock_key, "1", nx=True, ex=settings.table_ttl_seconds)
+    if not claimed:
+        return "میز این پنل قبلاً ساخته شده."
+    try:
+        table = await db.create_table(
+            chat_id, user_id, "2", amount,
+            panel_message_id=panel_message_id,
+            game=game, coin_side=coin_side)
+    except ValueError:
+        await rds.get_redis().delete(lock_key)
+        return "❌ موجودیت برای مبلغ شرط این میز کافی نیست."
+    await rds.get_redis().delete(f"mini_panel:{chat_id}:{user_id}")
+    await rds.get_redis().delete(f"mini_amount:{chat_id}:{user_id}")
+    await _send_table(update, context, table)
+    return None
+
+
+async def _mini_amount_reply(update: Update,
+                             context: ContextTypes.DEFAULT_TYPE) -> bool:
+    """«مبلغ دلخواه» on a mini-game panel: the player replies to
+    the panel with just the amount; the table then edits that
+    same panel instead of opening a new one."""
+    msg = update.message
+    if msg is None or msg.reply_to_message is None or not msg.text:
+        return False
+    user = await _ensure_user(update)
+    if user is None:
+        return False
+    chat_id = update.effective_chat.id
+    user_id = int(user["telegram_id"])
+    raw = await rds.get_redis().get(f"mini_amount:{chat_id}:{user_id}")
+    if not raw:
+        return False
+    try:
+        state = json.loads(raw)
+    except ValueError:
+        return False
+    if state.get("panel_message_id") != msg.reply_to_message.message_id:
+        return False
+    game = state.get("game")
+    if game not in MINI_GAMES:
+        return False
+    text = msg.text.strip()
+    amount = (int(user["balance"]) if _norm_digits(text) in ("همه", "all")
+              else _parse_coin_amount(text))
+    if amount is None:
+        await msg.reply_text(
+            "❌ مبلغ رو درست بفرست، مثلاً 5000000 یا 10م یا 10m",
+            entities=_ents(
+                "❌ مبلغ رو درست بفرست، مثلاً 5000000 یا 10م یا 10m"))
+        return True
+    error = await _create_mini_table(
+        update, context, user, game, amount,
+        int(state["panel_message_id"]), state.get("coin_side"))
+    if error:
+        await msg.reply_text(
+            f"{error}\nیه مبلغ دیگه در جواب همون پنل بفرست 👇",
+            entities=_ents(
+                f"{error}\nیه مبلغ دیگه در جواب همون پنل بفرست 👇"))
+    return True
+
+
 async def mini_game_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE,
                         game: str, rest: str) -> None:
     """`<بازی> <مبلغ>` — 2-player mini-game duel (dice/bowling/
@@ -1280,22 +1423,18 @@ async def mini_game_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE,
         return
     msg = update.message
     parts = rest.split()
-    label = services.game_label(game)
-    _cmd, example, howto = MINI_GAMES[game]
     coin_side = None
     if game == "coin":
         sides = [w for w in parts if w in ("شیر", "خط")]
         coin_side = sides[0] if sides else None
         parts = [w for w in parts if w not in ("شیر", "خط")]
     if not parts or (game == "coin" and coin_side is None):
+        # No amount typed: same glass-button panel as the menu
+        # button — the table is then created inside THIS panel.
+        text = _mini_game_text(game, coin_side)
         await msg.reply_text(
-            f"{label} 🪙\n━━━━━━━━━━━━━━\n"
-            f"برای ساخت میز بنویس: {example}\n"
-            f"حداقل مبلغ شرط: {fmt(settings.min_entry)} میوپوینت\n"
-            f"{howto}", entities=_ents(f"{label} 🪙\n━━━━━━━━━━━━━━\n"
-            f"برای ساخت میز بنویس: {example}\n"
-            f"حداقل مبلغ شرط: {fmt(settings.min_entry)} میوپوینت\n"
-            f"{howto}"))
+            text, reply_markup=_mini_game_keyboard(game, coin_side),
+            entities=_ents(text))
         return
     arg = _norm_digits(parts[0])
     amount = int(user["balance"]) if arg in ("همه", "all") else _parse_transfer_amount(parts[0])
@@ -1351,7 +1490,7 @@ def _bank_keyboard() -> InlineKeyboardMarkup:
         [_btn("💰 شارژ حساب", "bank:deposit", style="success", emoji="money"),
          _btn("💸 برداشت", "bank:withdraw", style="primary", emoji="money")],
         [_btn("🏦 حساب من", "bank:change_account", style="success")],
-        [_copy_btn("کپی شماره واسطه", settings.bank_account_number, style="primary")],
+        [_copy_btn("کپی شماره حساب واسطه", settings.bank_account_number, style="primary")],
         [_btn("⬅️ برگرد", "bank:back")],
     ])
 
@@ -1768,14 +1907,34 @@ def _menu_keyboard() -> InlineKeyboardMarkup:
 
 def _setup_keyboard(draft: dict | None = None) -> InlineKeyboardMarkup:
     if draft and draft.get("awaiting") == "count":
-        return InlineKeyboardMarkup([[
-            _btn("⚔️ دوئل", "wheel:count:2", style="primary", emoji="swords"),
-            _btn("⚔️ سه‌نفره", "wheel:count:3", style="success", emoji="swords"),
-            _btn("⚔️ تیمی ۲ به ۲", "wheel:count:2v2", style="primary", emoji="swords"),
-        ]])
+        return InlineKeyboardMarkup([
+            [_btn("⚔️ دوئل", "wheel:count:2", style="primary", emoji="swords"),
+             _btn("⚔️ سه‌نفره", "wheel:count:3", style="success", emoji="swords"),
+             _btn("⚔️ تیمی ۲ به ۲", "wheel:count:2v2", style="primary", emoji="swords")],
+            [_btn("⬅️ برگرد", "wheel:setup_back", style="danger")],
+        ])
+    if draft and draft.get("awaiting") == "amount":
+        # Same glass amount buttons as the mini games (Saeed,
+        # 2026-12-14 ~21:00) — no typed command, table stays in
+        # this panel. «مبلغ دلخواه» = reply to the panel.
+        rows = _amount_button_rows(lambda amount: f"wheel:amt:{amount}")
+        rows.append([_btn("💸 مبلغ دلخواه", "wheel:custom",
+                          style="success", emoji="money")])
+        rows.append([_btn("⬅️ برگرد", "wheel:setup_back",
+                          style="danger")])
+        return InlineKeyboardMarkup(rows)
+    # Reference layout (Saeed 2026-12-14 ~21:03): full-width red
+    # stacked buttons, ❌ until set then ✅/green, back at the bottom.
+    entry_set = bool(draft and draft.get("entry"))
+    count_set = bool(draft and draft.get("mode"))
     return InlineKeyboardMarkup([
-        [_btn("💸 مبلغ شرط", "wheel:amount", style="success", emoji="money")],
-        [_btn("⚔️ حریف‌ها", "wheel:count", style="primary", emoji="swords")],
+        [_btn(f"{'✅' if entry_set else '❌'} تعیین مبلغ ورودی",
+              "wheel:amount",
+              style="success" if entry_set else "danger")],
+        [_btn(f"{'✅' if count_set else '❌'} تعیین تعداد پیشی ها",
+              "wheel:count",
+              style="success" if count_set else "danger")],
+        [_btn("⬅️ برگرد", "prof:back", style="danger")],
     ])
 
 
@@ -2060,44 +2219,116 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
     # --- profile / history / ticket / mini games ---
     if data.startswith("prof:") or data.startswith("game:"):
-        await query.answer()
+        # Amount buttons answer for themselves (error = alert).
+        if ":amt:" not in data:
+            await query.answer()
         if data == "prof:show":
+            # Same panel (Saeed 2026-12-14 ~20:53: «چرا واسه باز
+            # کردن پروفایل پنل جدید باز کرد») — profile edits the
+            # menu panel itself like bank does, never a new message.
             stats = await db.profile_stats(user_id)
             text = services.profile_text(stats)
-            await context.bot.send_message(
-                chat_id=chat_id, text=text, reply_markup=_profile_keyboard(),
+            await query.edit_message_text(
+                text, reply_markup=_profile_keyboard(),
                 entities=_ents(text))
+        elif data == "prof:back":
+            await query.edit_message_text(
+                services.MENU_TEXT, reply_markup=_menu_keyboard(),
+                entities=_ents(services.MENU_TEXT))
         elif data in ("prof:history", "prof:bank_history"):
             rows = await db.user_history(user_id, bank_only=data == "prof:bank_history")
             text = services.history_text(rows, bank_only=data == "prof:bank_history")
-            await context.bot.send_message(chat_id=chat_id, text=text,
-                                           entities=_ents(text))
+            await query.edit_message_text(
+                text, entities=_ents(text),
+                reply_markup=InlineKeyboardMarkup(
+                    [[_btn("⬅️ برگرد", "prof:show", style="danger")]]))
         elif data == "prof:ticket":
-            msg = await context.bot.send_message(
-                chat_id=chat_id,
-                text="تیکت پشتیبانی 🪙\n━━━━━━━━━━━━━━\n"
-                     "مشکلت رو در جواب همین پیام بنویس و بفرست؛ ادمین جواب می‌ده.", entities=_ents("تیکت پشتیبانی 🪙\n━━━━━━━━━━━━━━\n"
-                     "مشکلت رو در جواب همین پیام بنویس و بفرست؛ ادمین جواب می‌ده."))
+            text = ("تیکت پشتیبانی 🪙\n━━━━━━━━━━━━━━\n"
+                    "مشکلت رو در جواب همین پیام بنویس و بفرست؛ ادمین جواب می‌ده.")
+            await query.edit_message_text(
+                text, entities=_ents(text),
+                reply_markup=InlineKeyboardMarkup(
+                    [[_btn("⬅️ برگرد", "prof:show", style="danger")]]))
             await rds.get_redis().set(
                 f"support_ticket:{chat_id}:{user_id}",
-                json.dumps({"panel_message_id": msg.message_id}),
+                json.dumps({"panel_message_id": query.message.message_id}),
                 ex=settings.table_ttl_seconds)
-        elif data.startswith("game:") and data[5:] in MINI_GAMES:
-            game = data[5:]
-            _cmd, example, howto = MINI_GAMES[game]
-            text = (f"{services.game_label(game)} 🪙\n━━━━━━━━━━━━━━\n"
-                    f"برای ساخت میز بنویس: {example}\n"
-                    f"حداقل مبلغ شرط: {fmt(settings.min_entry)} میوپوینت\n"
-                    f"{howto}")
-            # One panel (Saeed 2026-12-14): the instruction edits the
-            # menu panel itself, and its message id is stashed so the
-            # table created by the typed command edits the same panel.
-            await rds.get_redis().set(
-                f"mini_panel:{chat_id}:{user_id}",
-                json.dumps({"game": game,
-                            "panel_message_id": query.message.message_id}),
-                ex=settings.table_ttl_seconds)
-            await query.edit_message_text(text, entities=_ents(text))
+        elif data.startswith("game:"):
+            # Glass amount buttons (Saeed, 2026-12-14 ~21:00): the
+            # panel used to only say «بنویس تاس 5000000», forcing a
+            # typed command and a separate table message for every
+            # game. Now the amount is picked right here and the
+            # table edits THIS panel; typing «تاس 5000000» still
+            # works too (mini_panel stash below).
+            parts = data.split(":")
+            game = parts[1] if len(parts) > 1 else ""
+            if game not in MINI_GAMES:
+                return
+            panel_id = query.message.message_id
+            if len(parts) == 2:
+                # Open the game panel (coin: side first).
+                await rds.get_redis().set(
+                    f"mini_panel:{chat_id}:{user_id}",
+                    json.dumps({"game": game,
+                                "panel_message_id": panel_id}),
+                    ex=settings.table_ttl_seconds)
+                text = _mini_game_text(game)
+                if game == "coin":
+                    text = (f"{services.game_label(game)} 🪙\n"
+                            "━━━━━━━━━━━━━━\n"
+                            "اول شیر یا خط رو انتخاب کن 👇\n"
+                            f"{MINI_GAMES[game][2]}")
+                await query.edit_message_text(
+                    text, entities=_ents(text),
+                    reply_markup=_mini_game_keyboard(game))
+            elif parts[2] == "side" and game == "coin" \
+                    and len(parts) == 4 and parts[3] in ("shir", "khat"):
+                coin_side = "شیر" if parts[3] == "shir" else "خط"
+                text = _mini_game_text(game, coin_side)
+                await query.edit_message_text(
+                    text, entities=_ents(text),
+                    reply_markup=_mini_game_keyboard(game, coin_side))
+            elif parts[2] == "custom":
+                coin_side = None
+                if game == "coin":
+                    if len(parts) != 4 or parts[3] not in ("shir", "khat"):
+                        return
+                    coin_side = "شیر" if parts[3] == "shir" else "خط"
+                await rds.get_redis().set(
+                    f"mini_amount:{chat_id}:{user_id}",
+                    json.dumps({"game": game, "coin_side": coin_side,
+                                "panel_message_id": panel_id}),
+                    ex=settings.table_ttl_seconds)
+                text = (f"{services.game_label(game)} 🪙\n"
+                        "━━━━━━━━━━━━━━\n"
+                        "مبلغ شرط رو در جواب همین پنل بفرست 👇\n"
+                        "مثلاً 5000000 یا 10م یا 10m\n"
+                        f"حداقل مبلغ شرط: {fmt(settings.min_entry)} "
+                        "میوپوینت")
+                await query.edit_message_text(
+                    text, entities=_ents(text),
+                    reply_markup=InlineKeyboardMarkup(
+                        [[_btn("⬅️ برگرد", f"game:{game}",
+                               style="danger")]]))
+            elif parts[2] == "amt":
+                coin_side = None
+                amount_raw = ""
+                if game == "coin":
+                    if len(parts) == 5 and parts[3] in ("shir", "khat"):
+                        coin_side = "شیر" if parts[3] == "shir" else "خط"
+                        amount_raw = parts[4]
+                elif len(parts) == 4:
+                    amount_raw = parts[3]
+                if not amount_raw.isdigit():
+                    await query.answer("❌ انتخاب نامعتبر", show_alert=True)
+                    return
+                error = await _create_mini_table(
+                    update, context, user, game, int(amount_raw),
+                    panel_id, coin_side)
+                if error:
+                    await query.answer(error, show_alert=True)
+                else:
+                    await query.answer("✅ میز ساخته شد!")
         return
 
     # --- wheel setup ---
@@ -2114,7 +2345,49 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     if data == "wheel:amount":
         draft = await rds.set_awaiting(chat_id, user_id, "amount")
         await _edit_setup(context, chat_id, draft or {})
+        await query.answer("مبلغ رو با دکمه‌ها انتخاب کن 👇")
+        return
+
+    if data.startswith("wheel:amt:"):
+        amount_raw = data.split(":")[-1]
+        if not amount_raw.isdigit() \
+                or int(amount_raw) < settings.min_entry:
+            await query.answer("❌ انتخاب نامعتبر", show_alert=True)
+            return
+        draft = await rds.get_setup(chat_id, user_id) or {
+            "entry": None, "mode": None,
+            "panel_message_id": query.message.message_id,
+            "awaiting": None,
+        }
+        draft["entry"] = int(amount_raw)
+        draft["awaiting"] = None
+        draft["panel_message_id"] = query.message.message_id
+        await rds.save_setup(chat_id, user_id, draft)
+        await _edit_setup(context, chat_id, draft)
+        await query.answer(
+            f"✅ مبلغ شرط: {fmt(int(amount_raw))} میوپوینت")
+        await _maybe_create_table(update, context, user, draft)
+        return
+
+    if data == "wheel:custom":
+        # Keep awaiting="amount": panel_reply() takes the amount
+        # from a reply to this same panel.
+        draft = await rds.set_awaiting(chat_id, user_id, "amount")
+        await _edit_setup(context, chat_id, draft or {})
         await query.answer("مبلغ رو در جواب همین پنل بفرست 👇")
+        return
+
+    if data == "wheel:setup_back":
+        draft = await rds.get_setup(chat_id, user_id) or {
+            "entry": None, "mode": None,
+            "panel_message_id": query.message.message_id,
+            "awaiting": None,
+        }
+        draft["awaiting"] = None
+        draft["panel_message_id"] = query.message.message_id
+        await rds.save_setup(chat_id, user_id, draft)
+        await _edit_setup(context, chat_id, draft)
+        await query.answer()
         return
 
     if data == "wheel:count":
@@ -2551,6 +2824,8 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if await _bank_withdraw_reply(update, context):
         return
     if await panel_reply(update, context):
+        return
+    if await _mini_amount_reply(update, context):
         return
     if await _ticket_reply(update, context):
         return

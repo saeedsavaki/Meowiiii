@@ -27,6 +27,7 @@ from telegram.ext import (
 
 from . import backup, db, handlers, logguard, redis_client as rds
 from .config import settings
+from .premium import premium_entities as _ents
 
 logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s", level=logging.INFO
@@ -47,7 +48,7 @@ async def expire_tables(context) -> None:
             await context.bot.edit_message_text(
                 chat_id=table["chat_id"], message_id=table["table_message_id"],
                 text="⏰ مهلت این میز تموم شد، میز بسته شد و ورودی همه برگشت.",
-            )
+            entities=_ents("⏰ مهلت این میز تموم شد، میز بسته شد و ورودی همه برگشت."))
         except Exception:
             pass
         log.info("expired table %s, refunded", table["id"])
@@ -112,14 +113,21 @@ async def backup_job(context) -> None:
                 text=("⚠️ بکاپ خودکار دیتابیس کازینو گرفته شد ولی حجمش "
                       f"({size // (1024 * 1024)} مگابایت) از سقف ارسال "
                       "تلگرام (۵۰ مگابایت) بیشتره و فرستاده نشد.\n"
-                      f"📁 {path.name} روی هاست هست؛ دستی برش دار."))
+                      f"🗂 {path.name} روی هاست هست؛ دستی برش دار."), entities=_ents("⚠️ بکاپ خودکار دیتابیس کازینو گرفته شد ولی حجمش "
+                      f"({size // (1024 * 1024)} مگابایت) از سقف ارسال "
+                      "تلگرام (۵۰ مگابایت) بیشتره و فرستاده نشد.\n"
+                      f"🗂 {path.name} روی هاست هست؛ دستی برش دار."))
             return
         with open(path, "rb") as fh:
             await context.bot.send_document(
                 chat_id=settings.owner_id, document=fh,
                 filename=path.name,
-                caption=("🗄 بکاپ خودکار دیتابیس کازینو\n"
-                         f"📁 {path.name}\n"
+                caption=("📦 بکاپ خودکار دیتابیس کازینو\n"
+                         f"🗂 {path.name}\n"
+                         f"📦 حجم: {max(size // 1024, 1):,} کیلوبایت\n"
+                         "این فایل رو نگه دار؛ اگه هاست/دیتابیس پاک شد، "
+                         "اطلاعات از همین فایل برمی‌گرده."), caption_entities=_ents("📦 بکاپ خودکار دیتابیس کازینو\n"
+                         f"🗂 {path.name}\n"
                          f"📦 حجم: {max(size // 1024, 1):,} کیلوبایت\n"
                          "این فایل رو نگه دار؛ اگه هاست/دیتابیس پاک شد، "
                          "اطلاعات از همین فایل برمی‌گرده."))
@@ -129,7 +137,7 @@ async def backup_job(context) -> None:
         try:
             await context.bot.send_message(
                 chat_id=settings.owner_id,
-                text="⚠️ بکاپ خودکار دیتابیس کازینو ناموفق بود! لاگ ربات رو چک کن.")
+                text="⚠️ بکاپ خودکار دیتابیس کازینو ناموفق بود! لاگ ربات رو چک کن.", entities=_ents("⚠️ بکاپ خودکار دیتابیس کازینو ناموفق بود! لاگ ربات رو چک کن."))
         except Exception:
             pass
 

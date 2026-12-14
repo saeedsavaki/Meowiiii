@@ -17,7 +17,7 @@ Postgres/Redis:
   panel's «وضعیت هاست» screen.
 
 A JobQueue job in ``app.main`` calls :func:`cleanup_logs` every
-6 hours; the admin panel also has a «🧹 پاک‌کردن لاگ‌ها» button
+6 hours; the admin panel also has a «🗑️ پاک‌کردن لاگ‌ها» button
 that runs it on demand.
 """
 from __future__ import annotations

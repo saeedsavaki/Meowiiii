@@ -141,8 +141,8 @@ def tickets_text(rows: list[dict]) -> str:
     return "\n".join(lines)
 
 AMOUNT_PROMPT = (
-    "مبلغ شرط؟\n"
-    "در جواب همین پیام فقط عدد بفرست.\n"
+    "مبلغ شرط رو با دکمه‌ها انتخاب کن 👇\n"
+    "یا «مبلغ دلخواه» رو بزن و در جواب همین پنل فقط عدد بفرست.\n"
     "مثال: 5000000"
 )
 
@@ -524,19 +524,23 @@ def leaderboard_whales_text(rows: list[dict]) -> str:
 
 
 def setup_text(entry: int | None, mode: str | None, awaiting: str | None) -> str:
+    # Layout per Saeed's reference screenshot 2026-12-14 ~21:03:
+    # «گردونه شانس / میز قمار رو بچین ❗ / مبلغ ورودی : تعیین نشده ❌ /
+    # تعداد پیشی ها : تعیین نشده ❌» — set values flip ❌ to ✅.
     entry_line = (
-        "💰 مبلغ شرط: درحال تعیین" if awaiting == "amount"
-        else f"💰 مبلغ شرط: {fmt(entry)} میوپوینت" if entry
-        else "💰 مبلغ شرط: —"
+        "💰 مبلغ ورودی : درحال تعیین" if awaiting == "amount"
+        else f"💰 مبلغ ورودی : {fmt(entry)} میوپوینت ✅" if entry
+        else "💰 مبلغ ورودی : تعیین نشده ❌"
     )
     count_line = (
-        "⚔️ حریف: درحال تعیین" if awaiting == "count"
-        else f"⚔️ حریف: {mode}" if mode
-        else "⚔️ حریف: —"
+        "🐱 تعداد پیشی ها : درحال تعیین" if awaiting == "count"
+        else f"🐱 تعداد پیشی ها : {mode_label(mode)} ✅" if mode
+        else "🐱 تعداد پیشی ها : تعیین نشده ❌"
     )
     text = (
-        "🪙 🎰 چرخ شانس 👑\n"
+        "🪙 🎰 گردونه شانس 👑\n"
         "━━━━━━━━━━━━━━\n"
+        "میز قمار رو بچین ❗\n\n"
         f"{entry_line}\n"
         f"{count_line}"
     )
