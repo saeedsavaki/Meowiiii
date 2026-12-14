@@ -124,8 +124,9 @@ def deposit_transactions_amount(panel_text: str,
             continue
         if "کارت به کارت" not in line and "کارت‌به‌کارت" not in line:
             continue
-        # Amount may ride on the same line or the next one.
-        for cand in (line, lines[i + 1] if i + 1 < len(lines) else ""):
+        # Amount may ride on the same line or a few lines below
+        # (real panel: کارت به کارت / مقصد / به نام / مبلغ انتقال یافته).
+        for cand in lines[i:i + 5]:
             if any(k in cand for k in ("سود بانکی", "موجودی", "کارمزد")):
                 continue
             for m in re.finditer(r"(\d[\d,٬]{4,}\d|\d{5,})", cand):
