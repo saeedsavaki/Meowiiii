@@ -3542,9 +3542,12 @@ async def _forwarded_panel_claim(update: Update,
     # never reach on_text at all, filters.TEXT excludes them).
     if sender is None or not getattr(sender, "is_bot", False):
         return False
+    _uname = (getattr(sender, "username", "") or "").lower()
+    if settings.bank_bot_usernames and \
+            _uname not in settings.bank_bot_usernames:
+        return False
     if settings.bank_bot_username and \
-            (getattr(sender, "username", "") or "").lower() != \
-            settings.bank_bot_username.lower():
+            _uname != settings.bank_bot_username.lower():
         return False
     entries = (rules.deposit_transactions_entries(
                    msg.text, settings.bank_account_number)

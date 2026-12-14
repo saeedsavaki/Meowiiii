@@ -136,6 +136,15 @@ class Settings:
     # (only group admins can add bots, so risk is low); set it to
     # lock claims to the real bank bot only.
     bank_bot_username: str = os.getenv("BANK_BOT_USERNAME", "").lstrip("@")
+    # The five real Meowie bank bots (Saeed, 2026-12-15). Forwarded
+    # «تراکنش‌های اخیر» panels only credit when forwarded from one
+    # of these — a fake panel from any other bot is ignored.
+    bank_bot_usernames: frozenset = frozenset(
+        u.strip().lstrip("@").lower()
+        for u in os.getenv(
+            "BANK_BOT_USERNAMES",
+            "MeowieQIVBot,MeowieeQBot,MeowieQVBot,MeowieQBot,"
+            "MeowieeeQBot").split(",") if u.strip())
     # Premium (custom) emojis — Bot API 9.4 (2026-02-09). A bot may
     # use custom emoji in messages it sends directly to private /
     # group / supergroup chats, and as button icons
