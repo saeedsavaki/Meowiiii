@@ -1768,7 +1768,7 @@ async def _claim_receipt_reply(update: Update,
             (receipt.from_user.username or "").lower() != \
             settings.bank_bot_username.lower():
         return False
-    amount = _parse_deposit_receipt(receipt.text)
+    amount = _parse_deposit_receipt(receipt.text or receipt.caption or "")
     if amount is None or amount < settings.min_entry:
         return False
     user = await _ensure_user(update)
@@ -1800,19 +1800,35 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         return
     receipt = msg.reply_to_message
     amount = None
-    if (receipt is not None and receipt.text
+    if (receipt is not None and (receipt.text or receipt.caption)
             and receipt.from_user is not None and receipt.from_user.is_bot
             and (not settings.bank_bot_username
                  or (receipt.from_user.username or "").lower()
                  == settings.bank_bot_username.lower())):
-        amount = _parse_deposit_receipt(receipt.text)
+        amount = _parse_deposit_receipt(receipt.text or receipt.caption or "")
     if amount is None or receipt is None:
         # Clear immediate error (2026-12-14: the old «درخواست ثبت
         # شد، در حال بررسی» text on an invalid reply made players
         # wait for a charge that was never coming).
-        err = ("❌ این پیام رسید موفق کارت‌به‌کارت نیست، شارژی انجام نشد.\n"
-               "روی رسید موفق Meowie (همونی که شماره حساب مقصدش "
-               "حساب واسطه‌ست) ریپلای بزن و بنویس: ثبت تراکنش")
+        # Say exactly which check failed (Saeed, 2026-12-14 22:51:
+        # replied «ثبت تراکنش» twice, generic error both times).
+        if receipt is None:
+            why = "روی هیچ پیامی ریپلای نزدی"
+        elif receipt.from_user is None or not receipt.from_user.is_bot:
+            why = "پیامی که روش ریپلای زدی از بات Meowie نیست"
+        elif not (receipt.text or receipt.caption):
+            why = "پیام Meowie متن نداره"
+        elif settings.bank_account_number not in \
+                (receipt.text or receipt.caption or ""):
+            why = "شماره حساب واسطه تو این پیام نیست"
+        elif "موفق" not in (receipt.text or receipt.caption or ""):
+            why = "این پیام «تراکنش موفقیت آمیز بود» رو نداره؛ پنل راهنماست نه رسید"
+        else:
+            why = "مبلغ کارت‌به‌کارت از رسید خونده نشد"
+        err = (f"❌ شارژی انجام نشد: {why}.\n"
+               "روی خود رسید موفق Meowie (همونی که نوشته «تراکنش "
+               "موفقیت آمیز بود» و مبلغ کارت‌به‌کارت توشه) ریپلای "
+               "بزن و بنویس: ثبت تراکنش")
         await msg.reply_text(err, entities=_ents(err))
         return
     if amount < settings.min_entry:

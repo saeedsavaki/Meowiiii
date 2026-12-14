@@ -79,12 +79,16 @@ def deposit_receipt_amount(panel_text: str, bank_account_number: str) -> int | N
     «مبلغ کارت به کارت» amount. Anything else returns None.
     """
     norm = panel_text.translate(FA_DIGITS)
-    if bank_account_number not in norm.replace(" ", ""):
+    digits_only = re.sub(r"\D", "", norm)
+    if bank_account_number not in digits_only:
         return None
-    if "موفق" not in norm:  # «تراکنش موفقیت آمیز بود»
+    if not any(k in norm for k in
+               ("موفق", "موفقیت", "انجام شد", "✅")):
         return None
     for line in norm.splitlines():
-        if "مبلغ کارت به کارت" in line or "مبلغ واریز" in line:
+        if ("مبلغ کارت به کارت" in line or "مبلغ واریز" in line
+                or ("مبلغ" in line and "کارمزد" not in line
+                    and "موجودی" not in line)):
             m = re.search(r"(\d[\d,٬]*)", line)
             if m:
                 amount = int(m.group(1).replace(",", "").replace("٬", ""))
