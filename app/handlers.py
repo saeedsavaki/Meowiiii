@@ -1877,6 +1877,11 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         arg_parts = (msg.text or "").strip().split()
         manual = (_parse_coin_amount(arg_parts[-1])
                   if len(arg_parts) >= 3 else None)
+        if manual is None:
+            _intent = await rds.get_redis().get(
+                f"dep_intent:{msg.chat_id}:{user['telegram_id']}")
+            if _intent:
+                manual = int(_intent)
         if manual is not None and manual >= settings.min_entry:
             import hashlib as _hl
             key = _hl.sha1(
@@ -3422,6 +3427,19 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if text == "لیدربرد":
         await leaderboard_cmd(update, context)
         return
+    # Deposit intent (Saeed, 2026-12-15): player types
+    # «8m 445566778899» to Meowie; Meowie edits its guide panel
+    # into the receipt, so a later «ثبت تراکنش» reply reaches this
+    # bot with the GUIDE text, not the receipt. Remember the
+    # amount so ثبت تراکنش can use it (owner-approved).
+    _parts = text.split()
+    if len(_parts) == 2 and _norm_digits(_parts[1]) in (
+            settings.bank_account_number, "445566778899"):
+        _amt = _parse_coin_amount(_parts[0])
+        if _amt and update.effective_user is not None:
+            await rds.get_redis().set(
+                f"dep_intent:{msg.chat_id}:{update.effective_user.id}",
+                str(_amt), ex=3600)
     if await _moderation_cmd(update, context):
         return
     if await _anti_spam(update, context):

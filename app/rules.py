@@ -80,7 +80,8 @@ def deposit_receipt_amount(panel_text: str, bank_account_number: str) -> int | N
     """
     norm = panel_text.translate(FA_DIGITS)
     digits_only = re.sub(r"\D", "", norm)
-    if bank_account_number not in digits_only:
+    if bank_account_number not in digits_only and not (
+            "Mmd mehdi" in norm and "کارت به کارت" in norm):
         return None
     if not any(k in norm for k in
                ("موفق", "موفقیت", "انجام شد", "✅")):
