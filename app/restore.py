@@ -22,7 +22,9 @@ from datetime import date, datetime
 from pathlib import Path
 
 
-from .backup import TABLES
+TABLES = ("users", "tables", "table_players", "transactions",
+          "deposit_claims", "admins", "bot_settings",
+          "support_tickets", "banned_users")  # same order as backup.py
 from .config import settings
 
 
