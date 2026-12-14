@@ -1880,6 +1880,25 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
                  or (receipt.from_user.username or "").lower()
                  == settings.bank_bot_username.lower())):
         amount = _parse_deposit_receipt(receipt.text or receipt.caption or "")
+    if amount is None and receipt is not None:
+        # Transactions panel + remembered intent amount = auto credit.
+        _panel = receipt.text or receipt.caption or ""
+        if "تراکنش" in _panel and "کارت به کارت" in _panel:
+            _intent = await rds.get_redis().get(
+                f"dep_intent:{msg.chat_id}:{user['telegram_id']}")
+            if _intent and int(_intent) >= settings.min_entry:
+                _amt = int(_intent)
+                new_balance = await db.claim_deposit(
+                    int(user["telegram_id"]), msg.chat_id,
+                    receipt.message_id, _amt)
+                if new_balance is not None:
+                    await rds.get_redis().delete(
+                        f"dep_intent:{msg.chat_id}:{user['telegram_id']}")
+                    ok = ("✅ واریزت خودکار ثبت و شارژ شد 🪙\n"
+                          f"💰 مبلغ واریز: {fmt(_amt)} میو پوینت\n"
+                          f"🪙 موجودی جدیدت: {fmt(new_balance)} میو پوینت")
+                    await msg.reply_text(ok, entities=_ents(ok))
+                    return
     if amount is None:
         # Manual claim «ثبت تراکنش 8m» -> owner approval in PV.
         arg_parts = (msg.text or "").strip().split()
@@ -1946,7 +1965,7 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         snippet = ""
         if receipt is not None and (receipt.text or receipt.caption):
             snippet = ("\nمتن پیامی که بات خوند: «"
-                       + (receipt.text or receipt.caption)[:160]
+                       + (receipt.text or receipt.caption)[:500]
                        .replace("\n", " ") + "…»")
         err = (f"❌ شارژی انجام نشد: {why}.{snippet}\n"
                "روی پنل «تراکنش‌های اخیر» Meowie (یا خود رسید موفق) ریپلای "
