@@ -3622,6 +3622,10 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if msg is None or not msg.text:
         return
     text = msg.text.strip()
+    if " ".join(text.split()).replace("ي", "ی").replace("ك", "ک") \
+            in services.REGISTER_ACCOUNT_COMMANDS:
+        await register_account_cmd(update, context)
+        return
     if await _forwarded_panel_claim(update, context):
         return
     if await _adjust_balance_cmd(update, context):
