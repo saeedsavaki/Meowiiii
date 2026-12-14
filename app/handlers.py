@@ -1991,6 +1991,23 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             if _intent:
                 manual = int(_intent)
         if manual is not None and manual >= settings.min_entry:
+            if _is_owner(int(user["telegram_id"])):
+                # Owner's own deposit: no point asking himself to
+                # approve in PV (Saeed, 2026-12-15, tired of the
+                # manual path). Players still need owner approval
+                # when the panel text cannot be read.
+                new_balance = await db.claim_deposit(
+                    int(user["telegram_id"]), msg.chat_id,
+                    receipt.message_id if receipt else msg.message_id,
+                    manual,
+                    tx_key=f"owner-manual:{msg.chat_id}:{msg.message_id}")
+                await rds.get_redis().delete(
+                    f"dep_intent:{msg.chat_id}:{user['telegram_id']}")
+                ok = ("✅ واریزت خودکار ثبت و شارژ شد 🪙\n"
+                      f"💰 مبلغ واریز: {fmt(manual)} میو پوینت\n"
+                      f"🪙 موجودی جدیدت: {fmt(new_balance)} میو پوینت")
+                await msg.reply_text(ok, entities=_ents(ok))
+                return
             import hashlib as _hl
             key = _hl.sha1(
                 f"{msg.chat_id}:{receipt.message_id if receipt else msg.message_id}:{user['telegram_id']}".encode()
