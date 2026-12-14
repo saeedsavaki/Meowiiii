@@ -1958,6 +1958,11 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
                       f"🪙 موجودی جدیدت: {fmt(new_balance)} میو پوینت")
                 await msg.reply_text(ok, entities=_ents(ok))
                 return
+    if amount is None and receipt is not None and \
+            await db.deposit_claim_exists(msg.chat_id, receipt.message_id):
+        err = "⚠️ این تراکنش قبلاً ثبت و شارژ شده."
+        await msg.reply_text(err, entities=_ents(err))
+        return
     if amount is None:
         # Manual claim «ثبت تراکنش 8m» -> owner approval in PV.
         arg_parts = (msg.text or "").strip().split()

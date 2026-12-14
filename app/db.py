@@ -394,6 +394,22 @@ async def claim_deposit(telegram_id: int, chat_id: int,
             return new_balance
 
 
+async def deposit_claim_exists(chat_id: int, receipt_message_id: int) -> bool:
+    """True when this panel/receipt message already credited once.
+
+    The reply_to text Telegram hands the bot is Meowie's pre-edit
+    guide panel, so a second «ثبت تراکنش» cannot re-read the amount
+    to discover the duplicate — check the claim row instead and
+    say «تکراری» rather than the unreadable-panel error
+    (Saeed screenshot, 2026-12-15 02:02 Tehran).
+    """
+    async with pool().acquire() as conn:
+        return bool(await conn.fetchval(
+            "SELECT 1 FROM deposit_claims"
+            " WHERE chat_id = $1 AND receipt_message_id = $2",
+            chat_id, receipt_message_id))
+
+
 async def withdraw_deduct(telegram_id: int, amount: int) -> tuple[int, int, int] | None:
     """Deduct a withdrawal amount and register the request, atomically.
 
