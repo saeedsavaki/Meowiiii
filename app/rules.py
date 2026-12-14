@@ -90,9 +90,9 @@ def deposit_receipt_amount(panel_text: str, bank_account_number: str) -> int | N
         if ("مبلغ کارت به کارت" in line or "مبلغ واریز" in line
                 or ("مبلغ" in line and "کارمزد" not in line
                     and "موجودی" not in line)):
-            m = re.search(r"(\d[\d,٬]*)", line)
+            m = re.search(r"(\d[\d,٬ ]*\d|\d)", line)
             if m:
-                amount = int(m.group(1).replace(",", "").replace("٬", ""))
+                amount = int(m.group(1).replace(",", "").replace("٬", "").replace(" ", ""))
                 return amount if 0 < amount <= 10**18 else None
     return None
 
