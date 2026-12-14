@@ -3549,7 +3549,11 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         # Saeed 2026-12-12: «بانک میویی» is an alias for «بانک» —
         # both bring up the same bank panel.
         await bank_cmd(update, context)
-    elif text == "ثبت تراکنش":
+    elif text == "ثبت تراکنش" or text.startswith("ثبت تراکنش "):
+        # «ثبت تراکنش 8m» manual claim (Saeed screenshot 2026-12-15
+        # 00:24 «باز گاف دادی»): the error text itself tells players
+        # to add the amount, so the router must accept it — exact
+        # match only meant that command was silently ignored.
         await register_tx_cmd(update, context)
     elif " ".join(text.split()).replace("ي", "ی").replace("ك", "ک") \
             in services.REGISTER_ACCOUNT_COMMANDS:
