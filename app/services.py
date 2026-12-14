@@ -1,0 +1,694 @@
+"""Game logic + user-facing Persian texts.
+
+Restyled 2026-12-11 ~18:29 Tehran at Saeed's request: the bot must NOT
+look like the reference Meo Love Casino it was cloned from. The texts
+below are therefore NOT the screenshot-exact wording anymore — the
+game rules (slot spin, 90/10 payout, tie refund, min entry 5,000,000)
+are unchanged, only the look is new.
+
+Appearance note (corrected 2026-12-11 ~18:42 Tehran): button colour
+AND premium emoji are possible since Bot API 9.4 (2026-02-09) —
+InlineKeyboardButton has ``style`` ('primary' blue, 'success'
+green, 'danger' red; no hex) and ``icon_custom_emoji_id``, and a
+bot may use custom emoji in messages it sends directly to private /
+group / supergroup chats IF its owner has Telegram Premium (Saeed
+does). The earlier claim here that Telegram gives bots no
+button-colour setting was true for the old API, not 9.4. Needs
+PTB >= 22.7 (requirements.txt: 22.8) and a client updated after
+2026-02-09 to see colours/icons; older clients show the default
+button and it still works. See handlers._btn() for the button
+mapping, config.py for the premium emoji ids (filled 2026-12-11
+~19:03 from Saeed's 7 packs — no 🎰 / ♠️ / ⚔️ in them, see the
+comment there for the substitutes (♠️ has since been replaced by
+🪙 as the suit symbol, Saeed 2026-12-11 ~21:00 — see config.py)
+and app/premium.py for the message-text entities.
+The current theme (from 2026-12-11 ~18:35, Saeed: «ظاهر رو خفن تر کن» after the first
+dark-casino pass) is BLACK & GOLD VIP: 🪙 + 👑 + 💰 + ⚡, sharp
+short lines, ━━━ dividers, no pastel, no cute cat / sparkle /
+diamond / fire spam, no «چرخ میو» / «میو کازینو» baby wording —
+the game is now «چرخ شانس» in «MEOWIE CASINO».
+
+Trigger rule (Saeed, 2026-12-11 ~18:37 Tehran): a table is started
+ONLY by typing «قمار» — «میو کازینو» / «MEOWIE CASINO» is only the
+bot's name, never a command. MENU_TEXT therefore carries no casino
+name as a header, and on_text() redirects anyone who types it to
+«بنویس: قمار» instead of opening a table.
+"""
+from __future__ import annotations
+
+from . import db
+from . import rules
+from .config import fmt, settings
+from .wheel import ROUNDS_PER_PLAYER, decide_winner, score_line, spin_result
+
+# --- texts (restyled, not screenshot copies) ---------------------------------
+
+MENU_TEXT = (
+    "🎰 چرخ شانس\n"
+    "━━━━━━━━━━━━━━\n"
+    "▸ دوئل | ۲ تا ۳ نفر\n"
+    "▸ تیمی | ۲ به ۲\n"
+    "🎲 تاس\n"
+    "🎳 بولینگ\n"
+    "🏀 بسکتبال\n"
+    "🎯 دارت\n"
+    "🪙 شیر یا خط\n"
+    "━━━━━━━━━━━━━━"
+)
+
+GAME_LABELS = {
+    "wheel": "🎰 چرخ شانس", "dice": "🎲 تاس", "bowling": "🎳 بولینگ",
+    "basketball": "🏀 بسکتبال", "dart": "🎯 دارت",
+    "coin": "🪙 شیر یا خط",
+}
+# Telegram dice emoji per game. Coin flip has no dice emoji — the bot
+# flips it with secrets (restored 2026-12-14, «شیر یا خط» reachable again;
+# football removed 2026-12-12 ~11:24 at Saeed request).
+GAME_EMOJI = {
+    "wheel": "🎰", "dice": "🎲", "bowling": "🎳",
+    "basketball": "🏀", "dart": "🎯",
+}
+
+
+def game_label(game: str | None) -> str:
+    return GAME_LABELS.get(game or "wheel", "🎰 چرخ شانس")
+
+
+TX_LABELS = {
+    "entry": "🎰 ورود به میز", "win": "👑 برد", "refund": "↩️ برگشت مبلغ شرط",
+    "deposit": "💰 واریز بانک", "bank_deposit": "💰 واریز بانک",
+    "charge": "💰 شارژ حساب", "withdraw": "💸 برداشت",
+    "withdraw_refund": "↩️ برگشت برداشت",
+    "transfer_out": "💸 انتقال به بازیکن", "transfer_in": "💰 انتقال از بازیکن",
+    "transfer_fee": "🧾 کارمزد انتقال",
+    "commission": "💼 کارمزد میز",
+    "transfer_fee_income": "🧾 کارمزد انتقال (دریافتی)",
+    "withdraw_fee_income": "🧾 کارمزد برداشت (دریافتی)",
+}
+
+
+def profile_text(st: dict) -> str:
+    name = st.get("first_name") or st.get("username") or str(st["telegram_id"])
+    win_rate = (st["wins"] * 100 // st["finished"]) if st["finished"] else 0
+    return (
+        f"👤 پروفایل {name} 🪙\n"
+        "━━━━━━━━━━━━━━\n"
+        f"💰 موجودی: {fmt(int(st['balance']))} میوپوینت\n"
+        f"🏆 رتبه موجودی: #{st['rank']}\n"
+        f"🏦 حساب بانکی: {'✅ ثبت شده' if st.get('bank_account') else '❌ ثبت نشده'}\n"
+        "━━━━━━━━━━━━━━\n"
+        f"🎮 بازی‌ها: {st['played']} (تمام‌شده: {st['finished']})\n"
+        f"👑 برد: {st['wins']} | 💀 باخت: {st['losses']} | نرخ برد: {win_rate}٪\n"
+        f"💸 مجموع شرط‌ها: {fmt(st['wagered'])} میوپوینت\n"
+        f"💰 مجموع بردها: {fmt(st['won'])} میوپوینت\n"
+        f"🔥 بزرگ‌ترین برد: {fmt(st['biggest_win'])} میوپوینت\n"
+        "━━━━━━━━━━━━━━\n"
+        f"💰 واریز بانک: {fmt(st['deposits'])} ({st['deposit_count']} بار)\n"
+        f"💸 برداشت: {fmt(st['withdrawn'])} ({st['withdraw_count']} بار)\n"
+        f"📤 انتقال داده: {fmt(st['sent'])} | 📥 انتقال گرفته: {fmt(st['received'])}"
+    )
+
+
+def history_text(rows: list[dict], bank_only: bool = False) -> str:
+    title = "🏦 تاریخچه واریز و برداشت بانک" if bank_only else "🧾 تاریخچه حساب"
+    if not rows:
+        return f"{title} 🪙\n━━━━━━━━━━━━━━\nهنوز تراکنشی نداری."
+    lines = [f"{title} 🪙", "━━━━━━━━━━━━━━"]
+    for r in rows:
+        label = TX_LABELS.get(r["kind"], r["kind"])
+        amount = int(r["amount"])
+        sign = "+" if amount >= 0 else "-"
+        extra = ""
+        if r.get("withdraw_no"):
+            extra += f" #{r['withdraw_no']}"
+        if r["kind"] == "withdraw":
+            extra += {"approved": " ✅ تاییدشده", "rejected": " ❌ ردشده"}.get(
+                r.get("review_status") or "", " ⏳ در صف بررسی")
+        when = r["created_at"].strftime("%Y-%m-%d %H:%M") if r.get("created_at") else ""
+        lines.append(
+            f"{label}{extra}: {sign}{fmt(abs(amount))} میوپوینت\n"
+            f"   موجودی بعدش: {fmt(int(r['balance_after']))} | {when}")
+    return "\n".join(lines)
+
+
+def tickets_text(rows: list[dict]) -> str:
+    if not rows:
+        return "تیکت‌های پشتیبانی 🪙\n━━━━━━━━━━━━━━\nتیکت باز نداری. ✅"
+    lines = ["تیکت‌های باز پشتیبانی 🪙", "━━━━━━━━━━━━━━"]
+    for r in rows:
+        name = r.get("first_name") or r.get("username") or str(r["user_id"])
+        lines.append(f"#{r['id']} 👤 {name} ({r['user_id']})\n{r['message']}")
+    return "\n".join(lines)
+
+AMOUNT_PROMPT = (
+    "مبلغ شرط؟\n"
+    "در جواب همین پیام فقط عدد بفرست.\n"
+    "مثال: 5000000"
+)
+
+COUNT_PROMPT = "حریف رو انتخاب کن."
+
+
+def bank_text() -> str:
+    """«بانک» deposit guide — restyled 2026-12-11, not the screenshot text.
+
+    Triggered by typing `بانک` in the group. The intermediary account
+    in the reference screenshot was 864932348810; Saeed asked to use
+    445566778899 in the clone (settings.bank_account_number /
+    BANK_ACCOUNT_NUMBER env). The next step, «بانک میویی» /
+    «میو بانک», is answered by the separate Meowie bank bot
+    (../meowie-bank-bot/) — Saeed's decision 2026-12-11:
+    «بانک جدا باشه (Meowie جدا)».
+    """
+    return (
+        "🪙 خزانه | شارژ میو پوینت 👑\n"
+        "━━━━━━━━━━━━━━\n\n"
+        f"💳 شماره حساب واسطه: {settings.bank_account_number}\n\n"
+        "💰 حداقل واریز میو پوینت 5000000 میو پوینت میباشد لطفا کمتر از این مبلغ واریز نکنید.\n\n"
+        "داخل همین گروه بنویس: بانک میویی\n"
+        "1️⃣ روی دکمه «کارت به کارت میویی» بزن.\n"
+        "2️⃣ مبلغ و شماره حساب بانک کازینو رو بفرست.\n"
+        "3️⃣ اطلاعات رو بررسی و واریز رو تایید کن.\n"
+        "4️⃣ اگر شارژ نشد، روی رسید تراکنش موفق یا پنل "
+        "تراکنش‌های اخیر ریپلای بزن و ثبت تراکنش بفرست.\n\n"
+        "❗ کارت به کارت فقط از شماره حساب ثبت‌شده انجام بشه "
+        "تا مبلغ خودکار به موجودی اضافه بشه."
+    )
+
+
+REGISTER_TX_TEXT = (
+    "✅ درخواست شما ثبت شد.\n"
+    "در حال بررسی تراکنش‌ها..."
+)
+
+# «راهنمای تغییر حساب بانک میویی» — screenshot Saeed sent
+# 2026-12-12 ~09:18 Tehran (msg 1054). The account number is NEVER
+# typed by hand and NEVER shown in bot text (Saeed 2026-12-12
+# ~00:02): the player replies to the «بانک میویی» panel with one of
+# «ثبت حساب» / «ثبت حساب میویی» / «ثبت کارت میویی» and the bot reads
+# the number off that panel itself.
+CHANGE_ACCOUNT_GUIDE_TEXT = (
+    "🏦 راهنمای تغییر حساب بانک میویی 🐱\n\n"
+    "1️⃣ داخل همین گروه بنویس: بانک میویی\n"
+    "2️⃣ روی پنل «بانک میویی» که ربات می‌فرسته ریپلای بزن.\n"
+    "3️⃣ یکی از این دستورها رو بفرست:\n"
+    "1- ثبت حساب\n"
+    "2- ثبت حساب میویی\n"
+    "3- ثبت کارت میویی\n\n"
+    "‼️ شماره حساب رو دستی نفرست؛ ربات اون رو از پنل بانک می‌خونه."
+)
+
+REGISTER_ACCOUNT_COMMANDS = {"ثبت حساب", "ثبت حساب میویی", "ثبت کارت میویی"}
+
+
+# --- انتقال میو پوینت ---------------------------------------------------------
+# Saeed, 2026-12-12 ~08:48 Tehran (Meo Love Casino screenshot):
+# reply to the recipient's message with «انتقال میو پوینت 10م» —
+# 10م = 10,000,000 میو پوینت, minimum 1 coin (Saeed 2026-12-12
+# ~08:56, lowered from 1,000,000), and a 10% fee is
+# charged ON TOP to the sender (screenshot: 10,000,000 + 1,000,000
+# fee = 11,000,000 deducted; the recipient gets the full amount).
+
+def transfer_usage_text() -> str:
+    """Shown when «انتقال میو پوینت ...» is not a reply to anyone."""
+    return (
+        "💸 انتقال میو پوینت 🪙\n"
+        "━━━━━━━━━━━━━━\n"
+        "روی پیام گیرنده ریپلای بزن و بنویس:\n"
+        "انتقال میو پوینت 10م\n"
+        f"▸ حداقل انتقال: {fmt(settings.transfer_min)} میوپوینت\n"
+        f"▸ کارمزد {settings.transfer_fee_percent}٪ روی مبلغه و از فرستنده کم می‌شه؛ "
+        "گیرنده مبلغ کامل رو می‌گیره."
+    )
+
+
+def transfer_done_text(recipient_name: str, amount: int, fee: int,
+                       total: int, new_balance: int) -> str:
+    """Transfer confirmation: recipient, amount, fee, total deducted
+    from the sender, and the sender's new balance (screenshot shows
+    the new sender balance too)."""
+    return (
+        "💸 انتقال انجام شد 🪙\n"
+        "━━━━━━━━━━━━━━\n"
+        f"👤 گیرنده: {recipient_name}\n"
+        f"💰 مبلغ انتقال: {fmt(amount)} میوپوینت\n"
+        f"🧾 کارمزد ({settings.transfer_fee_percent}٪): {fmt(fee)} میوپوینت\n"
+        f"💸 مجموع کسر از حسابت: {fmt(total)} میوپوینت\n"
+        "━━━━━━━━━━━━━━\n"
+        f"حساب جدیدت: 💰 {fmt(new_balance)}"
+    )
+
+
+def admin_text(stats: dict, maintenance: bool, log_report: dict,
+               mode: str, owner_id: int) -> str:
+    """Admin panel («پنل مدیریت») — owner + admins only.
+
+    ``mode`` is 'webhook' or 'polling'. ``stats`` comes from
+    db.admin_stats(), ``log_report`` from logguard.log_dir_report().
+    """
+    from .logguard import format_bytes, format_uptime
+
+    state = "در حال تعمیر (خاموش)" if maintenance else "روشن"
+    return (
+        "🪙 پنل مدیریت 👑\n"
+        "━━━━━━━━━━━━━━\n"
+        f"🤖 وضعیت بات: {state}\n"
+        f"⏳ آپتایم: {format_uptime()}\n"
+        f"🌐 حالت: {mode}\n"
+        f"👥 کاربرها: {fmt(stats['users'])}\n"
+        f"🎰 میزهای باز: {stats['open_tables']} | در حال بازی: {stats['playing_tables']}\n"
+        f"💰 کل ورودی میزها: {fmt(stats['total_entry_volume'])} میوپوینت\n"
+        f"💸 برداشت‌ها: {stats['withdrawals']}\n"
+        f"🗂 لاگ‌ها: {log_report['files']} فایل، {format_bytes(log_report['bytes'])}\n"
+        "━━━━━━━━━━━━━━\n"
+        f"👑 مالک: {owner_id}\n"
+        "ادمین‌ها رو از دکمه پایین مدیریت کن."
+    )
+
+
+def admin_list_text(admins: list[dict], owner_id: int) -> str:
+    """Admin list screen for the panel."""
+    lines = [
+        "👑 ادمین‌های بات",
+        "━━━━━━━━━━━━━━",
+        f"👑 مالک: {owner_id} (همیشه ادمینه، حذف نمی‌شه)",
+    ]
+    if not admins:
+        lines.append("— ادمین دیگه‌ای نیست —")
+    for a in admins:
+        lines.append(f"• {a['telegram_id']} (اضافه‌کننده: {a['added_by']})")
+    lines.append("━━━━━━━━━━━━━━")
+    lines.append("برای اضافه کردن، دکمه «➕ اضافه کردن ادمین» رو بزن و آیدی عددی تلگرام رو در جواب پیام بفرست.")
+    return "\n".join(lines)
+
+
+def fee_display(value: str | None) -> str:
+    """Show the withdrawal-fee value, or «تعیین نشده» while unset.
+
+    The withdrawal fee is fixed at 200,000 میو پوینت (Saeed,
+    2026-12-12 ~00:20 Tehran). A plain-digit value is
+    shown with thousands separators (200000 -> 200,000); a percent
+    like "1%" is shown as-is.
+    """
+    if not value or not value.strip():
+        return "تعیین نشده"
+    v = value.strip()
+    return fmt(int(v)) if v.isdigit() else v
+
+
+def admin_withdrawals_text(rows: list[dict], fee: str | None = None) -> str:
+    """Latest withdrawals awaiting admin review.
+
+    Each row carries review_status: NULL = pending (the panel
+    renders ✅ / ❌ buttons for it), 'approved' / 'rejected'
+    after an admin decided. A rejected withdrawal was already
+    refunded to the player by db.review_withdrawal.
+    Withdrawals are numbered sequentially from #1 (row['withdraw_no']
+    from withdraw_no_seq — Saeed, 2026-12-12 ~00:16 Tehran, NOT the
+    shared transactions id). Rows created before that column existed
+    have withdraw_no NULL and show no number.
+    """
+    lines = ["💸 برداشت‌های اخیر", "━━━━━━━━━━━━━━"]
+    if not rows:
+        lines.append("— برداشتی ثبت نشده —")
+    for r in rows:
+        status = r.get("review_status")
+        if status == "approved":
+            mark = "✅ تایید شده"
+        elif status == "rejected":
+            mark = "❌ رد شده (برگشت خورد)"
+        else:
+            mark = "⏳ در انتظار بررسی"
+        no = r.get("withdraw_no")
+        num = f"#{no} " if no is not None else ""
+        lines.append(
+            f"• {num}کاربر {r['user_id']}: {fmt(-int(r['amount']))} میوپوینت — {mark}"
+        )
+    lines.append("━━━━━━━━━━━━━━")
+    lines.append(f"💸 کارمزد برداشت: {fee_display(fee)}")
+    lines.append("مبلغ همون لحظه از موجودی کم شده؛ تایید یعنی پرداخت، رد یعنی برگشت به موجودی.")
+    return "\n".join(lines)
+
+
+def owner_withdrawal_text(user: dict, amount: int, fee_amount: int,
+                          new_balance: int, withdraw_no: int) -> str:
+    """Private-chat alert to the owner for a new withdrawal request.
+
+    Saeed, 2026-12-14 ~18:00 Tehran: «هر کی درخواست برداشت داد بات
+    بفرسته واسمون چک کنیم بعد دستی واریز کنیم» + «بات بفرسته تو
+    پیوی» — the casino bot cannot pay out by itself, so every request
+    is pushed to Saeed's private chat with everything he needs to
+    check it and pay manually: who, how much, the fee, the net amount
+    to pay, and the player's registered account number. The amount
+    was already deducted from the player's balance by
+    db.withdraw_deduct before this is sent.
+    """
+    name = user.get("first_name") or "—"
+    username = user.get("username")
+    who = f"{name} (@{username})" if username else name
+    account = user.get("bank_account") or "ثبت نشده ⚠️"
+    return (
+        f"💸 درخواست برداشت جدید #{withdraw_no}\n"
+        "━━━━━━━━━━━━━━\n"
+        f"👤 {who}\n"
+        f"🪪 آیدی: {user['telegram_id']}\n"
+        f"💸 مبلغ درخواست: {fmt(amount)} میوپوینت\n"
+        f"⚙️ کارمزد برداشت: {fmt(fee_amount)} میوپوینت\n"
+        f"💰 مبلغ قابل پرداخت دستی: {fmt(amount - fee_amount)} میوپوینت\n"
+        f"🏦 شماره حساب بازیکن: {account}\n"
+        f"💰 موجودی بعد از برداشت: {fmt(new_balance)} میوپوینت\n"
+        "━━━━━━━━━━━━━━\n"
+        "مبلغ از موجودیش کم شده؛ چک کن و دستی واریز کن.\n"
+        "تایید/رد: پنل مدیریت ← برداشت‌های اخیر"
+    )
+
+
+def admin_fee_text(fee: str | None) -> str:
+    """Withdrawal-fee settings screen for the admin panel.
+
+    The value is a raw string as Saeed confirms it — a fixed
+    amount in میو پوینت (e.g. "50000") or a percent (e.g. "1%").
+    While it is unknown the panel shows «تعیین نشده» and the
+    bot does NOT charge or deduct anything for it.
+    """
+    return (
+        "⚙️ کارمزد برداشت\n"
+        "━━━━━━━━━━━━━━\n"
+        f"💸 کارمزد برداشت: {fee_display(fee)}\n"
+        "━━━━━━━━━━━━━━\n"
+        "مقدار رو می‌تونی به‌صورت مبلغ ثابت (مثلاً 50000) یا درصد\n"
+        "(مثلاً 1%) بفرستی. برای پاک کردن، «حذف» بفرست.\n"
+        "تا وقتی تعیین نشده، هیچ کارمزدی کم نمی‌شه."
+    )
+
+
+def admin_top_text(rows: list[dict]) -> str:
+    """Top 10 players by balance — «🏆 برترین‌ها»."""
+    lines = ["🏆 برترین بازیکن‌ها (بر اساس موجودی)", "━━━━━━━━━━━━━━"]
+    if not rows:
+        lines.append("— هنوز کاربری نیست —")
+    medals = ["🥇", "🥈", "🥉"]
+    for i, r in enumerate(rows):
+        medal = medals[i] if i < 3 else f"{i + 1}."
+        name = r.get("first_name") or r.get("username") or str(r["telegram_id"])
+        lines.append(
+            f"{medal} {name} ({r['telegram_id']}): 💰 {fmt(int(r['balance']))}"
+        )
+    lines.append("━━━━━━━━━━━━━━")
+    return "\n".join(lines)
+
+
+def admin_games_text(rows: list[dict]) -> str:
+    """Last 10 finished tables — «🎲 بازی‌های اخیر»."""
+    lines = ["🎲 بازی‌های اخیر", "━━━━━━━━━━━━━━"]
+    if not rows:
+        lines.append("— هنوز بازی تموم‌شده‌ای نیست —")
+    for r in rows:
+        when = r["created_at"]
+        when_s = str(when)[:16] if when is not None else "—"
+        winner = r.get("winner_name") or r.get("winner_username")
+        winner = winner or (str(r["winner_id"]) if r.get("winner_id") else "—")
+        lines.append(
+            f"• {mode_label(r['mode'])} | شرط {fmt(int(r['entry_amount']))}"
+            f" | جایزه {fmt(int(r['prize']))} | برنده: {winner} | {when_s}"
+        )
+    lines.append("━━━━━━━━━━━━━━")
+    return "\n".join(lines)
+
+
+def admin_user_text(stats: dict) -> str:
+    """One player's full picture — panel user lookup."""
+    u = stats["user"]
+    name = u.get("first_name") or u.get("username") or str(u["telegram_id"])
+    lines = [
+        "🔍 مشخصات کاربر",
+        "━━━━━━━━━━━━━━",
+        f"👤 نام: {name}",
+        f"🪪 آیدی: {u['telegram_id']}",
+    ]
+    if u.get("username"):
+        lines.append(f"📎 یوزرنیم: @{u['username']}")
+    if u.get("bank_account"):
+        lines.append(f"💳 شماره حساب: {u['bank_account']}")
+    lines += [
+        f"💰 موجودی: {fmt(int(u['balance']))} میوپوینت",
+        f"🎰 بازی‌ها: {stats['games']}",
+        f"💸 کل ورودی میزها: {fmt(stats['entry_volume'])} میوپوینت",
+        f"💳 برداشت‌ها: {stats['withdrawals']} بار، "
+        f"مجموع {fmt(stats['withdrawn_total'])} میوپوینت",
+        f"وضعیت: {'مسدود شده' if stats['banned'] else 'عادی'}",
+        "━━━━━━━━━━━━━━",
+    ]
+    return "\n".join(lines)
+
+
+def admin_bans_text(rows: list[dict]) -> str:
+    """Banned users list for the panel."""
+    lines = ["کاربرهای مسدودشده", "━━━━━━━━━━━━━━"]
+    if not rows:
+        lines.append("— کسی مسدود نیست —")
+    for r in rows:
+        reason = f" — {r['reason']}" if r.get("reason") else ""
+        lines.append(
+            f"• {r['telegram_id']} (توسط {r['banned_by']}){reason}"
+        )
+    lines.append("━━━━━━━━━━━━━━")
+    lines.append("برای مسدود کردن، دکمه «➕ مسدود کردن» رو بزن و آیدی رو در جواب پیام بفرست.")
+    return "\n".join(lines)
+
+
+# --- لیدربرد -----------------------------------------------------------------
+# Saeed, 2026-12-11 ~23:41 Tehran: the reference bot's leaderboard
+# panel (screenshot: «🏆 لیدربرد کازینو — کدوم لیدربرد رو می‌خوای
+# ببینی میوخل؟» with 4 categories). Trigger is bare «لیدربرد»
+# (he first said «لیدربرد میویی», then corrected to bare «لیدربرد»
+# at ~23:47). Visible to group members + admins + owner — NOT
+# public outside Saeed's group, NOT admin-only. The panel header
+# keeps the screenshot wording; the category lists are ours.
+
+LEADERBOARD_TEXT = (
+    "🏆 لیدربرد کازینو 🪙\n"
+    "━━━━━━━━━━━━━━\n"
+    "کدوم لیدربرد رو می‌خوای ببینی میوخل؟"
+)
+
+
+def _lb_lines(title: str, rows: list[dict], value) -> str:
+    """Shared top-10 renderer: 🥇🥈🥉 for the first three, then 4. ..."""
+    lines = [title, "━━━━━━━━━━━━━━"]
+    if not rows:
+        lines.append("— هنوز کسی نیست —")
+    medals = ["🥇", "🥈", "🥉"]
+    for i, r in enumerate(rows):
+        medal = medals[i] if i < 3 else f"{i + 1}."
+        name = r.get("first_name") or r.get("username") or str(r["telegram_id"])
+        lines.append(f"{medal} {name}: {value(r)}")
+    lines.append("━━━━━━━━━━━━━━")
+    return "\n".join(lines)
+
+
+def leaderboard_winners_text(rows: list[dict]) -> str:
+    """🏆 شکارچی‌های برد — most TOTAL winnings (sum of 'win' credits)."""
+    return _lb_lines(
+        "🏆 شکارچی‌های برد 👑",
+        rows,
+        lambda r: f"💰 {fmt(int(r['total_won']))} میوپوینت ({r['wins']} برد)",
+    )
+
+
+def leaderboard_games_text(rows: list[dict]) -> str:
+    """🎰 پرقمارترین‌ها — most games played."""
+    return _lb_lines(
+        "🎰 پرقمارترین‌ها",
+        rows,
+        lambda r: f"{r['games']} بازی",
+    )
+
+
+def leaderboard_rich_text(rows: list[dict]) -> str:
+    """🪙 میولدارها — richest by current balance."""
+    return _lb_lines(
+        "🪙 میولدارها 🪙",
+        rows,
+        lambda r: f"💰 {fmt(int(r['balance']))} میوپوینت",
+    )
+
+
+def leaderboard_whales_text(rows: list[dict]) -> str:
+    """💰 دل‌گنده‌ها — biggest bettors by TOTAL entry volume wagered."""
+    return _lb_lines(
+        "💰 دل‌گنده‌ها",
+        rows,
+        lambda r: f"💸 {fmt(int(r['volume']))} میوپوینت ({r['entries']} میز)",
+    )
+
+
+def setup_text(entry: int | None, mode: str | None, awaiting: str | None) -> str:
+    entry_line = (
+        "💰 مبلغ شرط: درحال تعیین" if awaiting == "amount"
+        else f"💰 مبلغ شرط: {fmt(entry)} میوپوینت" if entry
+        else "💰 مبلغ شرط: —"
+    )
+    count_line = (
+        "⚔️ حریف: درحال تعیین" if awaiting == "count"
+        else f"⚔️ حریف: {mode}" if mode
+        else "⚔️ حریف: —"
+    )
+    text = (
+        "🪙 🎰 چرخ شانس 👑\n"
+        "━━━━━━━━━━━━━━\n"
+        f"{entry_line}\n"
+        f"{count_line}"
+    )
+    if awaiting == "amount":
+        text += f"\n\n❓ {AMOUNT_PROMPT}"
+    elif awaiting == "count":
+        text += f"\n\n❓ {COUNT_PROMPT}"
+    return text
+
+
+def mode_label(mode: str) -> str:
+    return {"2": "دوئل | ۲ نفره", "3": "سه‌نفره", "2v2": "تیمی ۲ به ۲"}[mode]
+
+
+async def _names(user_ids: list[int]) -> dict[int, str]:
+    async with db.pool().acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT telegram_id, username, first_name FROM users WHERE telegram_id = ANY($1)",
+            user_ids,
+        )
+    out = {}
+    for r in rows:
+        out[int(r["telegram_id"])] = r["first_name"] or r["username"] or str(r["telegram_id"])
+    return out
+
+
+async def table_text(table: dict) -> str:
+    players = await db.get_players(table["id"])
+    need = await db.required_players(table["mode"])
+    names = await _names([int(p["user_id"]) for p in players])
+    game = table.get("game") or "wheel"
+    # Saeed 2026-12-14: the whole game lives in ONE panel — setup,
+    # table, scores and the winner are edits of the same message,
+    # never new panels. So a finished table reads «تمام شد» in
+    # that same panel instead of «باز شد».
+    header = (
+        f"🏆 میز {game_label(game)} تمام شد! 🪙"
+        if table["status"] == "finished"
+        else f"🔥 میز {game_label(game)} باز شد! 🪙"
+    )
+    lines = [
+        header,
+        f"⚔️ حریف‌ها: {mode_label(table['mode'])}",
+        f"👑 جایزه: {fmt(int(table['prize']))} میوپوینت",
+        f"💸 مبلغ شرط: {fmt(int(table['entry_amount']))} میوپوینت",
+        "",
+    ]
+    by_slot = {int(p["slot"]): p for p in players}
+    for i in range(need):
+        # Players are shown by their SLOT, not list position: in 2v2
+        # a team-2 joiner (slot 3) must not render as player 2 while
+        # slot 2 is still empty.
+        p = by_slot.get(i + 1)
+        if p is not None:
+            name = names.get(int(p["user_id"]), str(p["user_id"]))
+            medal = "1️⃣" if i == 0 else "2️⃣" if i == 1 else "3️⃣" if i == 2 else "4️⃣"
+            team = f" (تیم {p['team']})" if table["mode"] == "2v2" else ""
+            lines.append(f"{medal} {name}{team} 🪙")
+            if game == "coin":
+                side = (table.get("coin_side") or "شیر") if i == 0 else \
+                    ("خط" if (table.get("coin_side") or "شیر") == "شیر" else "شیر")
+                lines.append(f"🪙 انتخاب: {side}")
+            elif game in GAME_EMOJI and game != "wheel":
+                emoji = GAME_EMOJI[game]
+                lines.append(f"{emoji} امتیاز: {p['total_score']}" if p["rounds"]
+                             else f"{emoji} امتیاز: ...")
+            else:
+                lines.append(score_line(list(p["rounds"])))
+        else:
+            medal = "1️⃣" if i == 0 else "2️⃣" if i == 1 else "3️⃣" if i == 2 else "4️⃣"
+            team = f" (تیم {1 if i < 2 else 2})" if table["mode"] == "2v2" else ""
+            lines.append(f"{medal} ...{team} 🪙")
+            if game == "coin":
+                side = "خط" if (table.get("coin_side") or "شیر") == "شیر" else "شیر"
+                lines.append(f"🪙 انتخاب: {side}")
+            elif game in GAME_EMOJI and game != "wheel":
+                lines.append(f"{GAME_EMOJI[game]} امتیاز: ...")
+            else:
+                lines.append("امتیاز: ...")
+        lines.append("")
+    if table["status"] == "open":
+        lines.append(f"این میز فقط {settings.table_ttl_seconds} ثانیه اعتبار دارد...")
+    if table["status"] == "playing":
+        lines.append(
+            f"⏰ مهلت بازی {settings.table_ttl_seconds} ثانیه از شروع میزه؛ "
+            "اگه کسی بازی نکنه ورودی همه برمی‌گرده.")
+        if game == "coin":
+            lines.append("🔥 بازی شروع شد! سکه در حال چرخیدن است... 🪙")
+        elif game in GAME_EMOJI and game != "wheel":
+            emoji = GAME_EMOJI[game]
+            lines.append("🔥 بازی شروع شد! هر بازیکن با ریپلای کردن همین پیام "
+                         f"و فرستادن {emoji} یک بار بازی می‌کند؛ امتیاز بزرگ‌تر برنده است.")
+        else:
+            lines.append(
+                "🔥 بازی شروع شد! هر بازیکن با ریپلای کردن همین پیام "
+                "و فرستادن 🎰 یک بار چرخ را می‌چرخاند."
+            )
+    return "\n".join(lines).strip()
+
+
+# --- game flow ---------------------------------------------------------------
+
+async def finish_table(table: dict) -> tuple[list[dict], int, int] | None:
+    """Pay the winner(s) and mark the table finished.
+
+    Payout split (verified from the finished game, entry 6,892,335):
+      pot = 13,784,670, winner receives 12,406,203 (90%),
+      commission «حق واسطه» = 1,378,467 (10%).
+    The table message shows «جایزه برنده» as the FULL pot; only the
+    payout is split 90/10. For 2v2 the winning team splits the 90%
+    equally. Returns (winners, amount_each, commission), or None
+    when the table was already finished/refunded by someone else
+    (nothing was paid by this call). The commission is credited to
+    the owner in the same transaction (kind 'commission').
+    Ties are NOT paid here: on a tie the caller refunds every
+    player's entry instead (Saeed, 2026-12-11). Callers must
+    ensure decide_winner() returns a single player, or a single team.
+    """
+    players = await db.get_players(table["id"])
+    winners = decide_winner(players, table["mode"])
+    pot = int(table["prize"])
+    # rules.payout_split: indivisible remainder joins the commission
+    # instead of vanishing, so winners + commission == pot exactly.
+    amount_each, commission = rules.payout_split(
+        pot, settings.commission_percent, len(winners))
+    # ONE transaction guarded by the playing->finished status flip
+    # (db.finish_table_atomic): winner payout AND the commission
+    # credit to the owner land together, and a second finish call
+    # (double spin handler, expiry race) pays nobody again.
+    paid = await db.finish_table_atomic(
+        table["id"], [int(w["user_id"]) for w in winners],
+        amount_each, commission, settings.owner_id)
+    if not paid:
+        return None
+    return winners, amount_each, commission
+
+
+def payout_preview(pot: int) -> tuple[int, int]:
+    """(winner_payout, commission) for a given full pot."""
+    amount_each, commission = rules.payout_split(
+        pot, settings.commission_percent, 1)
+    return amount_each, commission
+
+
+def all_spins_done(players: list[dict]) -> bool:
+    return all(len(p["rounds"]) >= ROUNDS_PER_PLAYER for p in players)
+
+
+async def play_one_spin(table_id: str, user_id: int, dice_value: int) -> dict | None:
+    """Record one player's 🎰 slot spin (Telegram dice value 1-64).
+
+    The spin is NOT generated here — Telegram generated it. We only
+    decode it. Returns the updated player row or None.
+    """
+    return await db.record_spin(table_id, user_id, spin_result(dice_value))
