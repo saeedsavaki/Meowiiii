@@ -1744,6 +1744,47 @@ async def _auto_charge_receipt(update: Update,
     return True
 
 
+async def _claim_receipt_reply(update: Update,
+                               context: ContextTypes.DEFAULT_TYPE) -> bool:
+    """Any player reply to a Meowie receipt charges instantly.
+
+    Telegram bots cannot see other bots' messages, so the receipt
+    itself never reaches this bot — auto-charge on receipt arrival
+    is impossible (corrected 2026-12-14 ~22:53 Tehran). The first
+    player message that CAN trigger the charge is a reply to the
+    receipt, so ANY reply to a valid receipt (not only the exact
+    «ثبت تراکنش») claims it for the replier, payer-checked, once
+    per receipt. Already-claimed receipts fall through to normal
+    routing (e.g. «موجودی» still answers)."""
+    msg = update.message
+    if msg is None or not msg.text or msg.from_user is None \
+            or msg.from_user.is_bot:
+        return False
+    receipt = msg.reply_to_message
+    if receipt is None or not receipt.text \
+            or receipt.from_user is None or not receipt.from_user.is_bot:
+        return False
+    if settings.bank_bot_username and \
+            (receipt.from_user.username or "").lower() != \
+            settings.bank_bot_username.lower():
+        return False
+    amount = _parse_deposit_receipt(receipt.text)
+    if amount is None or amount < settings.min_entry:
+        return False
+    user = await _ensure_user(update)
+    if user is None or not _receipt_payer_matches(receipt.text, user):
+        return False
+    new_balance = await db.claim_deposit(
+        int(user["telegram_id"]), msg.chat_id, receipt.message_id, amount)
+    if new_balance is None:
+        return False
+    text = ("✅ واریزت درجا ثبت و شارژ شد 🪙\n"
+            f"💰 مبلغ واریز: {fmt(amount)} میو پوینت\n"
+            f"🪙 موجودی جدیدت: {fmt(new_balance)} میو پوینت")
+    await msg.reply_text(text, entities=_ents(text))
+    return True
+
+
 async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """`ثبت تراکنش` — claim a Meowie deposit by replying to its receipt.
 
@@ -2844,6 +2885,8 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         return
     text = msg.text.strip()
     if await _auto_charge_receipt(update, context):
+        return
+    if await _claim_receipt_reply(update, context):
         return
     if update.edited_message is not None:
         return  # edits only matter for Meowie receipts, above
