@@ -2066,10 +2066,10 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
                        + (receipt.text or receipt.caption)[:500]
                        .replace("\n", " ") + "…»")
         err = (f"❌ شارژی انجام نشد: {why}.{snippet}\n"
-               "روی پنل «تراکنش‌های اخیر» Meowie (یا خود رسید موفق) ریپلای "
-               "بزن و فقط بنویس: ثبت تراکنش — مبلغ رو خودم می‌خونم و "
-               "درجا خودکار شارژ می‌شی، مبلغ ننویس.\n"
-               "اگه باز نشد، مبلغ رو هم بنویس: ثبت تراکنش 8m")
+               "توی گروه بنویس: تراکنش های اخیر — روی پنل جدیدی که "
+               "Meowie می‌فرسته ریپلای بزن و فقط بنویس: ثبت تراکنش؛ "
+               "مبلغ رو خودم می‌خونم و درجا خودکار شارژ می‌شی.\n"
+               "اگه باز نشد، مبلغ رو هم بنویس: ثبت تراکنش 5m")
         await msg.reply_text(err, entities=_ents(err))
         return
     if amount < settings.min_entry:
@@ -2544,27 +2544,10 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
     if data == "bank:deposit":
         await query.answer()
+        guide = services.deposit_guide_text()
         await query.edit_message_text(
-            "💰 شارژ حساب 🪙\n\n"
-            f"💳 شماره حساب واسطه: {settings.bank_account_number}\n"
-            "💰 حداقل واریز میو پوینت 5000000 میو پوینت میباشد لطفا کمتر از این مبلغ واریز نکنید.\n\n"
-            "داخل همین گروه بنویس: بانک میویی\n"
-            "1️⃣ روی دکمه «کارت به کارت میویی» بزن.\n"
-            "2️⃣ مبلغ و شماره حساب بانک کازینو رو بفرست.\n"
-            "3️⃣ اطلاعات رو بررسی و واریز رو تایید کن.\n"
-            "4️⃣ اگر شارژ نشد، روی رسید تراکنش موفق یا پنل "
-            "تراکنش‌های اخیر ریپلای بزن و ثبت تراکنش بفرست.",
-            reply_markup=_bank_keyboard(),
-        entities=_ents("💰 شارژ حساب 🪙\n\n"
-            f"💳 شماره حساب واسطه: {settings.bank_account_number}\n"
-            "💰 حداقل واریز میو پوینت 5000000 میو پوینت میباشد لطفا کمتر از این مبلغ واریز نکنید.\n\n"
-            "داخل همین گروه بنویس: بانک میویی\n"
-            "1️⃣ روی دکمه «کارت به کارت میویی» بزن.\n"
-            "2️⃣ مبلغ و شماره حساب بانک کازینو رو بفرست.\n"
-            "3️⃣ اطلاعات رو بررسی و واریز رو تایید کن.\n"
-            "4️⃣ اگر شارژ نشد، روی رسید تراکنش موفق یا پنل "
-            "تراکنش‌های اخیر ریپلای بزن و ثبت تراکنش بفرست.",
-            code=(settings.bank_account_number,)))
+            guide, reply_markup=_bank_keyboard(),
+            entities=_ents(guide, code=(settings.bank_account_number,)))
         return
 
     if data == "bank:withdraw":
