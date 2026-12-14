@@ -2905,12 +2905,15 @@ async def _on_cancel(update: Update, context: ContextTypes.DEFAULT_TYPE,
 # سکوت بشه و نتونه چت بده در گروه / کلمه بن و ban کار کنن برای
 # مسدود کردن کاربر از گروه» — reply to the target's message.
 # Admins/owner only; bot must be group admin with restrict/ban
-# rights. Optional duration: «سکوت 10m» / «سکوت 1h» / «سکوت 1d»;
-# bare «سکوت» = until «رفع سکوت». «رفع سکوت»/unmute and
-# «آنبن»/unban undo them. Ban also adds the casino bot-ban.
+# rights. Saeed 2026-12-14 ~23:26: commands renamed to
+# «سکوت میویی»/«mute meowie» and «بن میویی»/«ban meowie»
+# (undo: «رفع سکوت میویی»/«unmute meowie», «آنبن میویی»/
+# «unban meowie»). Optional duration after the command:
+# «سکوت میویی 10m» / «1h» / «1d». Ban also adds casino bot-ban.
 
 _MOD_RE = re.compile(
-    r"^(سکوت|mute|رفع سکوت|unmute|بن|ban|آنبن|رفع بن|unban)"
+    r"^(سکوت میویی|mute meowie|رفع سکوت میویی|unmute meowie|"
+    r"بن میویی|ban meowie|آنبن میویی|رفع بن میویی|unban meowie)"
     r"(?:\s+(\d+)\s*(m|h|d|دقیقه|ساعت|روز))?$", re.IGNORECASE)
 
 
@@ -2924,12 +2927,12 @@ async def _moderation_cmd(update: Update,
         return False
     if not await _is_admin(int(update.effective_user.id)):
         return False  # silent for non-admins
-    cmd = m.group(1).lower()
+    cmd = " ".join(m.group(1).lower().split())
     target_msg = msg.reply_to_message
     if target_msg is None or target_msg.from_user is None:
         await msg.reply_text(
-            "روی پیام همون کاربر ریپلای بزن و بنویس: سکوت / بن",
-            entities=_ents("روی پیام همون کاربر ریپلای بزن و بنویس: سکوت / بن"))
+            "روی پیام همون کاربر ریپلای بزن و بنویس: سکوت میویی / بن میویی",
+            entities=_ents("روی پیام همون کاربر ریپلای بزن و بنویس: سکوت میویی / بن میویی"))
         return True
     target = target_msg.from_user
     if target.is_bot or await _is_admin(int(target.id)):
@@ -2939,7 +2942,7 @@ async def _moderation_cmd(update: Update,
     chat_id = msg.chat_id
     name = target.first_name or str(target.id)
     try:
-        if cmd in ("سکوت", "mute"):
+        if cmd in ("سکوت میویی", "mute meowie"):
             until = None
             if m.group(2):
                 mult = {"m": 60, "دقیقه": 60, "h": 3600, "ساعت": 3600,
@@ -2952,7 +2955,7 @@ async def _moderation_cmd(update: Update,
                 until_date=until)
             text = f"🔇 {name} سکوت شد؛ دیگه نمی‌تونه چت بده."
             await msg.reply_text(text, entities=_ents(text))
-        elif cmd in ("رفع سکوت", "unmute"):
+        elif cmd in ("رفع سکوت میویی", "unmute meowie"):
             await context.bot.restrict_chat_member(
                 chat_id, target.id,
                 permissions=ChatPermissions(
@@ -2965,7 +2968,7 @@ async def _moderation_cmd(update: Update,
                     can_add_web_page_previews=True))
             text = f"🔊 سکوت {name} برداشته شد."
             await msg.reply_text(text, entities=_ents(text))
-        elif cmd in ("بن", "ban"):
+        elif cmd in ("بن میویی", "ban meowie"):
             await context.bot.ban_chat_member(chat_id, target.id)
             await db.ban_user(int(target.id),
                               int(update.effective_user.id), "group ban")
