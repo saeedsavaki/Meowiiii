@@ -2056,7 +2056,8 @@ def _menu_keyboard() -> InlineKeyboardMarkup:
         [_btn("🪙 شیر یا خط", "game:coin", style="success", emoji="coin"),
          _btn("🏦 بانک", "bank:open", style="primary", emoji="bank")],
         [_btn("👤 پروفایل", "prof:show", style="primary"), _btn("🧾 تاریخچه", "prof:history", style="success")],
-        [_btn("📜 قوانین کازینو", "rules:show", style="primary")],
+        [_btn("🔒 میز خصوصی", "private:open", style="success"),
+         _btn("📜 قوانین کازینو", "rules:show", style="primary")],
     ])
 
 
@@ -2293,6 +2294,28 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
             reply_markup=InlineKeyboardMarkup(
                 [[_btn("⬅️ برگرد", "prof:back", style="danger")]]),
             entities=_ents(services.RULES_TEXT))
+        return
+
+    if data == "private:open":
+        # میز خصوصی تو همون پنل (Saeed, 2026-12-14 ~23:38 Tehran:
+        # «میز خصوصی هم تو پنل بیاد و تو همون پنل کازینو انجام بشه
+        # و پنل جدید باز نشه») — reply رمز + مبلغ to this panel;
+        # amount formats 1m / ۱م / ۱۰۰۰۰۰۰ all parse.
+        await query.answer()
+        ptext = ("🔒 میز خصوصی با رمز\n\n"
+                 "در جواب همین پنل رمز و مبلغ رو بفرست:\n"
+                 "1234 10m\n"
+                 "مبلغ این‌جوری هم می‌شه: 10m یا ۱۰م یا 10000000\n"
+                 f"حداقل مبلغ: {fmt(settings.min_entry)} میوپوینت")
+        await query.edit_message_text(
+            ptext,
+            reply_markup=InlineKeyboardMarkup(
+                [[_btn("⬅️ برگرد", "prof:back", style="danger")]]),
+            entities=_ents(ptext))
+        await rds.get_redis().set(
+            f"private_setup:{chat_id}:{user_id}",
+            json.dumps({"panel_message_id": query.message.message_id}),
+            ex=settings.table_ttl_seconds)
         return
 
     # --- bank ---
@@ -2995,6 +3018,52 @@ async def _private_table_cmd(update, context, text: str) -> bool:
     return True
 
 
+async def _private_setup_reply(update, context) -> bool:
+    """رمز + مبلغ reply to the private panel -> table in SAME panel."""
+    msg = update.message
+    if msg is None or msg.reply_to_message is None or not msg.text:
+        return False
+    user = await _ensure_user(update)
+    if user is None:
+        return False
+    chat_id = update.effective_chat.id
+    user_id = int(user["telegram_id"])
+    raw = await rds.get_redis().get(f"private_setup:{chat_id}:{user_id}")
+    if not raw:
+        return False
+    try:
+        state = json.loads(raw)
+    except ValueError:
+        return False
+    panel_id = state.get("panel_message_id")
+    if panel_id != msg.reply_to_message.message_id:
+        return False
+    parts = msg.text.strip().split()
+    if len(parts) != 2:
+        err = "این‌جوری بفرست: رمز مبلغ\nمثلاً: 1234 10m"
+        await msg.reply_text(err, entities=_ents(err))
+        return True
+    password, amount = parts[0], _parse_coin_amount(parts[1])
+    if amount is None or amount < settings.min_entry:
+        err = _min_entry_text() + "\nمثلاً: 1234 10m"
+        await msg.reply_text(err, entities=_ents(err))
+        return True
+    await rds.get_redis().delete(f"private_setup:{chat_id}:{user_id}")
+    try:
+        table = await db.create_table(
+            chat_id, user_id, "2", amount, panel_message_id=panel_id)
+    except ValueError:
+        text2 = _insufficient_text(int(user["balance"]))
+        await msg.reply_text(text2, reply_markup=_charge_keyboard(),
+                             entities=_ents(text2))
+        return True
+    await rds.get_redis().set(
+        f"table_pw:{table['id']}", password,
+        ex=settings.table_ttl_seconds + 60)
+    await _send_table(update, context, table)
+    return True
+
+
 async def _private_password_reply(update, context) -> bool:
     msg = update.message
     if msg is None or msg.reply_to_message is None or not msg.text:
@@ -3192,6 +3261,8 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if await _moderation_cmd(update, context):
         return
     if await _anti_spam(update, context):
+        return
+    if await _private_setup_reply(update, context):
         return
     if await _private_password_reply(update, context):
         return
