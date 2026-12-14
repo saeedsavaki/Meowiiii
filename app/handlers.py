@@ -3531,9 +3531,20 @@ async def _forwarded_panel_claim(update: Update,
     if msg is None or not msg.text or msg.from_user is None \
             or msg.from_user.is_bot:
         return False
-    if getattr(msg, "forward_origin", None) is None and \
-            getattr(msg, "forward_from", None) is None and \
-            getattr(msg, "forward_from_chat", None) is None:
+    origin = getattr(msg, "forward_origin", None)
+    sender = getattr(origin, "sender_user", None) if origin else None
+    if sender is None:
+        sender = getattr(msg, "forward_from", None)
+    # Only a panel forwarded FROM a bot counts — a hand-typed or
+    # copied panel has no bot origin. When BANK_BOT_USERNAME is set,
+    # it must be exactly the Meowie bank bot (Saeed, 2026-12-15:
+    # «اگه پیام فوروارد شده رو کسی ادیت بزنه چی؟» — edited forwards
+    # never reach on_text at all, filters.TEXT excludes them).
+    if sender is None or not getattr(sender, "is_bot", False):
+        return False
+    if settings.bank_bot_username and \
+            (getattr(sender, "username", "") or "").lower() != \
+            settings.bank_bot_username.lower():
         return False
     entries = (rules.deposit_transactions_entries(
                    msg.text, settings.bank_account_number)
