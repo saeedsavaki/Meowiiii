@@ -25,7 +25,6 @@ from pathlib import Path
 TABLES = ("users", "tables", "table_players", "transactions",
           "deposit_claims", "admins", "bot_settings",
           "support_tickets", "banned_users")  # same order as backup.py
-from .config import settings
 
 
 def load_backup(path: str | Path) -> dict[str, list[dict]]:
@@ -54,6 +53,7 @@ def convert(value, data_type: str):
 
 async def restore(path: str | Path) -> dict[str, int]:
     import asyncpg
+    from .config import settings
     data = load_backup(path)
     conn = await asyncpg.connect(settings.database_url)
     inserted: dict[str, int] = {}
