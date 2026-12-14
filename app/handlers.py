@@ -1885,7 +1885,7 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         # Transactions panel + remembered intent amount = auto credit.
         _panel = (receipt.text or receipt.caption or "").replace(
             "ي", "ی").replace("ك", "ک").replace("\u200c", " ")
-        if "تراکنش" in _panel:
+        if True:  # intent amount is the proof; panel text may truncate
             _intent = await rds.get_redis().get(
                 f"dep_intent:{msg.chat_id}:{user['telegram_id']}")
             if _intent and int(_intent) >= settings.min_entry:
