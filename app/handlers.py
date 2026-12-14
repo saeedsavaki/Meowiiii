@@ -761,12 +761,13 @@ async def _on_admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE,
             text = f"❌ واریز {fmt(dep_amount)} رد شد."
         await query.answer()
         await query.edit_message_text(text, entities=_ents(text))
-        try:
-            await context.bot.send_message(
-                chat_id=settings.allowed_chat_id,
-                text=text, entities=_ents(text))
-        except Exception:
-            pass
+        # Notify the player directly so a busy group cannot bury it.
+        for _chat in (target_id, settings.allowed_chat_id):
+            try:
+                await context.bot.send_message(
+                    chat_id=_chat, text=text, entities=_ents(text))
+            except Exception:
+                pass
         return
 
     if data in ("admin:refresh", "admin:back"):
