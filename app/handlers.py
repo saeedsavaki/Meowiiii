@@ -1865,7 +1865,12 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             why = "این پیام «تراکنش موفقیت آمیز بود» رو نداره؛ پنل راهنماست نه رسید"
         else:
             why = "مبلغ کارت‌به‌کارت از رسید خونده نشد"
-        err = (f"❌ شارژی انجام نشد: {why}.\n"
+        snippet = ""
+        if receipt is not None and (receipt.text or receipt.caption):
+            snippet = ("\nمتن پیامی که بات خوند: «"
+                       + (receipt.text or receipt.caption)[:160]
+                       .replace("\n", " ") + "…»")
+        err = (f"❌ شارژی انجام نشد: {why}.{snippet}\n"
                "روی خود رسید موفق Meowie (همونی که نوشته «تراکنش "
                "موفقیت آمیز بود» و مبلغ کارت‌به‌کارت توشه) ریپلای "
                "بزن و بنویس: ثبت تراکنش")
@@ -3018,6 +3023,67 @@ async def _private_table_cmd(update, context, text: str) -> bool:
     return True
 
 
+_PRIVATE_GAMES = {
+    "چرخ شانس": "wheel", "چرخونه شانس": "wheel", "چرخ": "wheel",
+    "قمار": "wheel", "تاس": "dice", "بولینگ": "bowling",
+    "بسکتبال": "basketball", "دارت": "dart",
+    "شیر یا خط": "coin", "شیر و خط": "coin",
+}
+
+
+async def _private_typed_cmd(update, context, text: str) -> bool:
+    """«10m 1386 بولینگ» — private table for ANY game (Saeed,
+    2026-12-15 ~00:00 Tehran). Amount first, then password, then
+    game name; coin also takes شیر/خط after the game name."""
+    parts = text.strip().split()
+    if len(parts) < 3:
+        return False
+    amount = _parse_coin_amount(parts[0])
+    if amount is None:
+        return False
+    password = parts[1]
+    rest = " ".join(parts[2:])
+    coin_side = None
+    game = None
+    for name in sorted(_PRIVATE_GAMES, key=len, reverse=True):
+        if rest == name or rest.startswith(name + " "):
+            game = _PRIVATE_GAMES[name]
+            tail = rest[len(name):].strip()
+            if tail in ("شیر", "خط"):
+                coin_side = tail
+            elif tail:
+                return False
+            break
+    if game is None:
+        return False
+    if game == "coin" and coin_side is None:
+        coin_side = "شیر"
+    user = await _ensure_user(update)
+    msg = update.message
+    if user is None or msg is None:
+        return True
+    if amount < settings.min_entry:
+        err = _min_entry_text()
+        await msg.reply_text(err, entities=_ents(err))
+        return True
+    try:
+        table = await db.create_table(
+            msg.chat_id, int(user["telegram_id"]), "2", amount,
+            game=game, coin_side=coin_side)
+    except ValueError:
+        text2 = _insufficient_text(int(user["balance"]))
+        await msg.reply_text(text2, reply_markup=_charge_keyboard(),
+                             entities=_ents(text2))
+        return True
+    await rds.get_redis().set(
+        f"table_pw:{table['id']}", password,
+        ex=settings.table_ttl_seconds + 60)
+    await _send_table(update, context, table)
+    note = "🔒 میز خصوصی ساخته شد؛ فقط کسی که رمز رو داره می‌تونه بشینه."
+    await msg.reply_text(note, entities=_ents(note))
+    return True
+
+
 async def _private_setup_reply(update, context) -> bool:
     """رمز + مبلغ reply to the private panel -> table in SAME panel."""
     msg = update.message
@@ -3334,6 +3400,8 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             "«میو کازینو» فقط اسم باته، دستور نیست."
         , entities=_ents("برای شروع میز قمار بنویس: قمار یا کازینو\n"
             "«میو کازینو» فقط اسم باته، دستور نیست."))
+        return
+    if await _private_typed_cmd(update, context, text):
         return
     if text.startswith("میز خصوصی"):
         await _private_table_cmd(update, context, text)
