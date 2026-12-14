@@ -90,6 +90,12 @@ CREATE TABLE IF NOT EXISTS deposit_claims (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (chat_id, receipt_message_id)
 );
+-- One credit per actual transfer, not just per panel message: the
+-- «تراکنش‌های اخیر» panel can be reposted, so the transfer's own
+-- date+time+amount+source hash (tx_key) is unique too (2026-12-15).
+ALTER TABLE deposit_claims ADD COLUMN IF NOT EXISTS tx_key TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_deposit_claims_tx_key
+    ON deposit_claims (tx_key) WHERE tx_key IS NOT NULL;
 
 -- Admin panel (Saeed, 2026-12-11 ~21:11 Tehran): bot admins set from
 -- the /admin panel. The owner (OWNER_ID) is NOT in this table — he
@@ -340,7 +346,8 @@ async def find_user_by_payer(payer: dict) -> dict | None:
 
 
 async def claim_deposit(telegram_id: int, chat_id: int,
-                        receipt_message_id: int, amount: int) -> int | None:
+                        receipt_message_id: int, amount: int,
+                        tx_key: str | None = None) -> int | None:
     """Credit a Meowie card-to-card deposit claimed via «ثبت تراکنش».
 
     Atomic: the deposit_claims row (unique per chat+receipt message),
@@ -352,11 +359,11 @@ async def claim_deposit(telegram_id: int, chat_id: int,
         async with conn.transaction():
             claim = await conn.fetchrow(
                 "INSERT INTO deposit_claims"
-                " (chat_id, receipt_message_id, user_id, amount)"
-                " VALUES ($1, $2, $3, $4)"
-                " ON CONFLICT (chat_id, receipt_message_id) DO NOTHING"
+                " (chat_id, receipt_message_id, user_id, amount, tx_key)"
+                " VALUES ($1, $2, $3, $4, $5)"
+                " ON CONFLICT DO NOTHING"
                 " RETURNING id",
-                chat_id, receipt_message_id, telegram_id, amount,
+                chat_id, receipt_message_id, telegram_id, amount, tx_key,
             )
             if claim is None:
                 return None

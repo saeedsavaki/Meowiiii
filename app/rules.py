@@ -97,19 +97,46 @@ def deposit_receipt_amount(panel_text: str, bank_account_number: str) -> int | N
     return None
 
 
-def deposit_transactions_amount(panel_text: str,
-                                bank_account_number: str) -> int | None:
+_JALALI_MONTHS = ("فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد",
+                  "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند")
+
+
+def deposit_datetime_text(text: str) -> str | None:
+    """Normalized «24 آذر 1405 01:10» (or numeric date + time) in text.
+
+    Saeed, 2026-12-15: the transactions panel shows each transfer's
+    date and time, so use them to stop the same transfer being
+    credited again from a later panel message.
+    """
+    norm = text.translate(FA_DIGITS).replace("ي", "ی").replace("ك", "ک")
+    months = "|".join(_JALALI_MONTHS)
+    m = re.search(
+        rf"(\d{{1,2}})\s*({months})\s*(\d{{4}})"
+        r"[^\d]{0,12}(\d{1,2}):(\d{2})(?::(\d{2}))?", norm)
+    if m:
+        sec = f":{int(m.group(6)):02d}" if m.group(6) else ""
+        return (f"{int(m.group(1))} {m.group(2)} {m.group(3)} "
+                f"{int(m.group(4)):02d}:{m.group(5)}{sec}")
+    m = re.search(
+        r"(\d{4})[/-](\d{1,2})[/-](\d{1,2})"
+        r"[^\d]{0,12}(\d{1,2}):(\d{2})(?::(\d{2}))?", norm)
+    if m:
+        sec = f":{int(m.group(6)):02d}" if m.group(6) else ""
+        return (f"{m.group(1)}-{int(m.group(2)):02d}-{int(m.group(3)):02d} "
+                f"{int(m.group(4)):02d}:{m.group(5)}{sec}")
+    return None
+
+
+def deposit_transactions_entry(panel_text: str,
+                               bank_account_number: str) -> dict | None:
     """Latest intermediary deposit off Meowie's «تراکنش‌های اخیر» panel.
 
-    Saeed, 2026-12-15 ~00:47 Tehran: deposit crediting must be
-    automatic and fast — the manual «ثبت تراکنش 8m» + owner approval
-    annoys players. Bots cannot see each other's messages, so the
-    fastest safe trigger is ONE short reply to this (unedited) panel;
-    the bot reads the amount itself and credits instantly, no amount
-    typed, no approval. The panel must name the intermediary account
-    (or its holder) so a card-to-card to somebody else cannot be
-    claimed as a casino deposit. Interest/balance/fee lines are
-    skipped; the first (latest) card-to-card amount wins.
+    Returns {amount, occurred_at, source_account} — occurred_at is
+    the transfer's own date+time from its block (None when the panel
+    text was truncated before it), source_account is the panel
+    owner's account from the header. Together with the amount they
+    identify one transfer, so reposting the panel later cannot
+    credit it twice (Saeed, 2026-12-15).
     """
     norm = panel_text.translate(FA_DIGITS).replace("ي", "ی").replace("ك", "ک")
     squashed = re.sub(r"[\s\u200c]+", "", norm)
@@ -119,24 +146,50 @@ def deposit_transactions_amount(panel_text: str,
     if bank_account_number not in digits_only and "Mmd mehdi" not in norm:
         return None
     lines = norm.splitlines()
+    source_account = None
+    for line in lines:
+        if "تراکنش" in line and "اخیر" in line:
+            break
+        if "شماره حساب" in line and "مقصد" not in line:
+            m = re.search(r"(\d{8,16})", re.sub(r"[\s-]", "", line))
+            if m and m.group(1) != bank_account_number:
+                source_account = m.group(1)
+                break
     for i, line in enumerate(lines):
         if any(k in line for k in ("سود بانکی", "موجودی", "کارمزد")):
             continue
         if "کارت به کارت" not in line and "کارت‌به‌کارت" not in line:
             continue
+        block = lines[i:i + 8]
+        amount = None
         # Amount may ride on the same line or a few lines below
         # (real panel: کارت به کارت / مقصد / به نام / مبلغ انتقال یافته).
-        for cand in lines[i:i + 5]:
+        for cand in block[:5]:
             if any(k in cand for k in ("سود بانکی", "موجودی", "کارمزد")):
                 continue
             for m in re.finditer(r"(\d[\d,٬]{4,}\d|\d{5,})", cand):
                 raw = m.group(1).replace(",", "").replace("٬", "")
                 if raw == bank_account_number or len(raw) >= 12:
                     continue  # account number, not an amount
-                amount = int(raw)
-                if 0 < amount <= 10**18:
-                    return amount
+                value = int(raw)
+                if 0 < value <= 10**18:
+                    amount = value
+                    break
+            if amount is not None:
+                break
+        if amount is None:
+            continue
+        return {"amount": amount,
+                "occurred_at": deposit_datetime_text("\n".join(block)),
+                "source_account": source_account}
     return None
+
+
+def deposit_transactions_amount(panel_text: str,
+                                bank_account_number: str) -> int | None:
+    """Latest intermediary deposit amount (see deposit_transactions_entry)."""
+    entry = deposit_transactions_entry(panel_text, bank_account_number)
+    return entry["amount"] if entry else None
 
 
 # Labels a Meowie receipt may use for the payer (source) side. The
