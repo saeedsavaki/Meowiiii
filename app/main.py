@@ -112,7 +112,7 @@ async def backup_job(context) -> None:
         # in the DB so restarts cannot reset it (Saeed, 2026-12-15).
         last = await db.get_setting("last_backup_sent_at")
         if last and time.time() - float(last) < \
-                settings.backup_interval_hours * 3600:
+                settings.backup_send_interval_hours * 3600:
             log.info("db backup kept local; telegram send skipped "
                      "(last sent %.1fh ago)",
                      (time.time() - float(last)) / 3600)
@@ -239,7 +239,9 @@ def build_app() -> Application:
     # BACKUP_DIR empty AND BACKUP_SEND_TO_TELEGRAM=0 disables it.
     if settings.backup_dir or settings.backup_send_to_telegram:
         app.job_queue.run_repeating(
-            backup_job, interval=settings.backup_interval_hours * 3600,
+            backup_job,
+            interval=min(settings.backup_interval_hours,
+                         settings.backup_send_interval_hours) * 3600,
             first=300)
     # No bank-interest job here: the daily «سود بانکی» lives in the
     # separate Meowie bank bot (../meowie-bank-bot/).

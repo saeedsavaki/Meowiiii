@@ -82,6 +82,10 @@ class Settings:
     backup_dir: str = os.getenv("BACKUP_DIR", "backups")
     backup_keep: int = _int("BACKUP_KEEP", 7)
     backup_interval_hours: int = _int("BACKUP_INTERVAL_HOURS", 24)
+    # Send the backup file to the owner's PV at most this often
+    # (Saeed, 2026-12-15: every 10 hours, not daily, not per deploy).
+    backup_send_interval_hours: int = _int(
+        "BACKUP_SEND_INTERVAL_HOURS", 10)
     # Auto-send every backup file to the owner's Telegram private
     # chat (Saeed, 2026-12-14: «آره خودکار بفرسته تلگرام اطلاعات
     # پاک بشه بگا میرم»). ON by default so the backup survives the
