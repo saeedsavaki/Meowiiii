@@ -88,10 +88,11 @@ import asyncio
 import json
 import re
 import secrets
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 
-from telegram import (CopyTextButton, InlineKeyboardButton,
-                      InlineKeyboardMarkup, Update)
+from telegram import (ChatPermissions, CopyTextButton,
+                      InlineKeyboardButton, InlineKeyboardMarkup, Update)
 from telegram.ext import ContextTypes
 
 from . import db, logguard, redis_client as rds, rules, services
@@ -2899,6 +2900,90 @@ async def _on_cancel(update: Update, context: ContextTypes.DEFAULT_TYPE,
     await query.answer("میز لغو شد، ورودی برگشت.")
 
 
+# --- group moderation (Saeed, 2026-12-14 ~23:18 Tehran) ------------------
+# «برای سکوت کردن کاربر در گروه کلمه سکوت و mute کار کنه و کاربر
+# سکوت بشه و نتونه چت بده در گروه / کلمه بن و ban کار کنن برای
+# مسدود کردن کاربر از گروه» — reply to the target's message.
+# Admins/owner only; bot must be group admin with restrict/ban
+# rights. Optional duration: «سکوت 10m» / «سکوت 1h» / «سکوت 1d»;
+# bare «سکوت» = until «رفع سکوت». «رفع سکوت»/unmute and
+# «آنبن»/unban undo them. Ban also adds the casino bot-ban.
+
+_MOD_RE = re.compile(
+    r"^(سکوت|mute|رفع سکوت|unmute|بن|ban|آنبن|رفع بن|unban)"
+    r"(?:\s+(\d+)\s*(m|h|d|دقیقه|ساعت|روز))?$", re.IGNORECASE)
+
+
+async def _moderation_cmd(update: Update,
+                          context: ContextTypes.DEFAULT_TYPE) -> bool:
+    msg = update.message
+    if msg is None or not msg.text:
+        return False
+    m = _MOD_RE.match(msg.text.strip())
+    if not m:
+        return False
+    if not await _is_admin(int(update.effective_user.id)):
+        return False  # silent for non-admins
+    cmd = m.group(1).lower()
+    target_msg = msg.reply_to_message
+    if target_msg is None or target_msg.from_user is None:
+        await msg.reply_text(
+            "روی پیام همون کاربر ریپلای بزن و بنویس: سکوت / بن",
+            entities=_ents("روی پیام همون کاربر ریپلای بزن و بنویس: سکوت / بن"))
+        return True
+    target = target_msg.from_user
+    if target.is_bot or await _is_admin(int(target.id)):
+        await msg.reply_text("❌ ادمین/بات رو نمی‌شه سکوت یا بن کرد.",
+                             entities=_ents("❌ ادمین/بات رو نمی‌شه سکوت یا بن کرد."))
+        return True
+    chat_id = msg.chat_id
+    name = target.first_name or str(target.id)
+    try:
+        if cmd in ("سکوت", "mute"):
+            until = None
+            if m.group(2):
+                mult = {"m": 60, "دقیقه": 60, "h": 3600, "ساعت": 3600,
+                        "d": 86400, "روز": 86400}[m.group(3).lower()]
+                until = int(datetime.now(timezone.utc).timestamp()) \
+                    + int(m.group(2)) * mult
+            await context.bot.restrict_chat_member(
+                chat_id, target.id,
+                permissions=ChatPermissions(can_send_messages=False),
+                until_date=until)
+            text = f"🔇 {name} سکوت شد؛ دیگه نمی‌تونه چت بده."
+            await msg.reply_text(text, entities=_ents(text))
+        elif cmd in ("رفع سکوت", "unmute"):
+            await context.bot.restrict_chat_member(
+                chat_id, target.id,
+                permissions=ChatPermissions(
+                    can_send_messages=True,
+                    can_send_audios=True, can_send_documents=True,
+                    can_send_photos=True, can_send_videos=True,
+                    can_send_video_notes=True,
+                    can_send_voice_notes=True, can_send_polls=True,
+                    can_send_other_messages=True,
+                    can_add_web_page_previews=True))
+            text = f"🔊 سکوت {name} برداشته شد."
+            await msg.reply_text(text, entities=_ents(text))
+        elif cmd in ("بن", "ban"):
+            await context.bot.ban_chat_member(chat_id, target.id)
+            await db.ban_user(int(target.id),
+                              int(update.effective_user.id), "group ban")
+            text = f"🚫 {name} از گروه بن شد."
+            await msg.reply_text(text, entities=_ents(text))
+        else:  # آنبن / رفع بن / unban
+            await context.bot.unban_chat_member(
+                chat_id, target.id, only_if_banned=True)
+            await db.unban_user(int(target.id))
+            text = f"✅ بن {name} برداشته شد."
+            await msg.reply_text(text, entities=_ents(text))
+    except Exception:
+        err = ("❌ نشد؛ بات باید ادمین گروه باشه و دسترسی "
+               "«محدود کردن اعضا» رو داشته باشه.")
+        await msg.reply_text(err, entities=_ents(err))
+    return True
+
+
 # --- generic text router -------------------------------------------------------
 
 async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -2924,6 +3009,8 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     # the group and non-owner admins in a private chat.
     if text == "لیدربرد":
         await leaderboard_cmd(update, context)
+        return
+    if await _moderation_cmd(update, context):
         return
     if await _admin_add_reply(update, context):
         return
