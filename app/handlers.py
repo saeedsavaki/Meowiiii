@@ -741,6 +741,34 @@ async def _on_admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE,
         await query.edit_message_text(
             text, reply_markup=keyboard, entities=_ents(text))
 
+    if data.startswith("admin:dep:"):
+        # Manual deposit approval (Saeed, 2026-12-15): player typed
+        # «ثبت تراکنش <مبلغ>» because the Meowie guide panel text is
+        # what reaches the bot, not the receipt. Owner approves in PV.
+        parts = data.split(":")
+        action, target_id, dep_amount = parts[2], int(parts[3]), int(parts[4])
+        key = parts[5] if len(parts) > 5 else ""
+        done = await rds.get_redis().set(
+            f"dep_done:{key}", "1", nx=True, ex=86400)
+        if not done:
+            await query.answer("قبلاً بررسی شده.", show_alert=True)
+            return
+        if action == "ok":
+            new_bal = await db.credit(target_id, dep_amount, "deposit")
+            text = (f"✅ واریز {fmt(dep_amount)} تایید و شارژ شد.\n"
+                    f"موجودی جدید بازیکن: {fmt(new_bal)}")
+        else:
+            text = f"❌ واریز {fmt(dep_amount)} رد شد."
+        await query.answer()
+        await query.edit_message_text(text, entities=_ents(text))
+        try:
+            await context.bot.send_message(
+                chat_id=settings.allowed_chat_id,
+                text=text, entities=_ents(text))
+        except Exception:
+            pass
+        return
+
     if data in ("admin:refresh", "admin:back"):
         await query.answer()
         await _show_panel()
@@ -1844,6 +1872,43 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
                  or (receipt.from_user.username or "").lower()
                  == settings.bank_bot_username.lower())):
         amount = _parse_deposit_receipt(receipt.text or receipt.caption or "")
+    if amount is None:
+        # Manual claim «ثبت تراکنش 8m» -> owner approval in PV.
+        arg_parts = (msg.text or "").strip().split()
+        manual = (_parse_coin_amount(arg_parts[-1])
+                  if len(arg_parts) >= 3 else None)
+        if manual is not None and manual >= settings.min_entry:
+            import hashlib as _hl
+            key = _hl.sha1(
+                f"{msg.chat_id}:{receipt.message_id if receipt else msg.message_id}:{user['telegram_id']}".encode()
+            ).hexdigest()[:12]
+            fresh = await rds.get_redis().set(
+                f"dep_req:{key}", "1", nx=True, ex=86400)
+            if not fresh:
+                err = "⚠️ این درخواست واریز قبلاً فرستاده شده."
+                await msg.reply_text(err, entities=_ents(err))
+                return
+            name = update.effective_user.first_name or str(user["telegram_id"])
+            note = (f"💰 درخواست ثبت واریز\nبازیکن: {name} "
+                    f"({user['telegram_id']})\nمبلغ: {fmt(manual)} میو پوینت\n"
+                    "رسید Meowie رو چک کن و تایید/رد کن.")
+            kb = InlineKeyboardMarkup([[
+                _btn("✅ تایید واریز",
+                     f"admin:dep:ok:{user['telegram_id']}:{manual}:{key}",
+                     style="success"),
+                _btn("❌ رد واریز",
+                     f"admin:dep:no:{user['telegram_id']}:{manual}:{key}",
+                     style="danger")]])
+            try:
+                await context.bot.send_message(
+                    chat_id=settings.owner_id, text=note,
+                    reply_markup=kb, entities=_ents(note))
+            except Exception:
+                pass
+            ok = ("📨 درخواست ثبت واریزت برای ادمین فرستاده شد؛ "
+                  "بعد تایید شارژ می‌شی.")
+            await msg.reply_text(ok, entities=_ents(ok))
+            return
     if amount is None or receipt is None:
         # Clear immediate error (2026-12-14: the old «درخواست ثبت
         # شد، در حال بررسی» text on an invalid reply made players
@@ -1873,7 +1938,7 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         err = (f"❌ شارژی انجام نشد: {why}.{snippet}\n"
                "روی خود رسید موفق Meowie (همونی که نوشته «تراکنش "
                "موفقیت آمیز بود» و مبلغ کارت‌به‌کارت توشه) ریپلای "
-               "بزن و بنویس: ثبت تراکنش")
+               "بزن و بنویس: ثبت تراکنش\nاگه باز نشد، مبلغ رو هم بنویس: ثبت تراکنش 8m")
         await msg.reply_text(err, entities=_ents(err))
         return
     if amount < settings.min_entry:
