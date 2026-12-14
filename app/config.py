@@ -118,7 +118,15 @@ class Settings:
     # The bank itself (card-to-card, interest, recent transactions)
     # lives in the separate Meowie bot (../meowie-bank-bot/) since
     # Saeed decided 2026-12-11: «بانک جدا باشه (Meowie جدا)».
-    bank_account_number: str = os.getenv("BANK_ACCOUNT_NUMBER", "445566778899")
+    # Normalised: a Railway env value with spaces/Persian digits
+    # made receipt parsing reject the real account (2026-12-14
+    # 23:06 Tehran: «شماره حساب واسطه تو این پیام نیست» while the
+    # receipt showed 445566778899).
+    bank_account_number: str = "".join(
+        ch for ch in os.getenv("BANK_ACCOUNT_NUMBER", "445566778899")
+        .translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩",
+                                 "01234567890123456789"))
+        if ch.isdigit()) or "445566778899"
     # Optional: username (without @) of the Meowie bank bot whose
     # receipts «ثبت تراکنش» may claim. Empty = any bot's receipt
     # (only group admins can add bots, so risk is low); set it to

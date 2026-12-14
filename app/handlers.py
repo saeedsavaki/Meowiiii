@@ -1652,8 +1652,13 @@ async def bank_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 def _parse_deposit_receipt(panel_text: str) -> int | None:
-    """Deposit amount off a Meowie receipt (rules.deposit_receipt_amount)."""
-    return rules.deposit_receipt_amount(panel_text, settings.bank_account_number)
+    """Deposit amount off a Meowie receipt (rules.deposit_receipt_amount).
+
+    Also accepts the known intermediary 445566778899 even if the
+    Railway BANK_ACCOUNT_NUMBER env differs (2026-12-14 23:06)."""
+    return (rules.deposit_receipt_amount(
+                panel_text, settings.bank_account_number)
+            or rules.deposit_receipt_amount(panel_text, "445566778899"))
 
 
 def _receipt_payer_matches(panel_text: str, user: dict) -> bool:
@@ -1819,6 +1824,8 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         elif not (receipt.text or receipt.caption):
             why = "پیام Meowie متن نداره"
         elif settings.bank_account_number not in \
+                (receipt.text or receipt.caption or "") \
+                and "445566778899" not in \
                 (receipt.text or receipt.caption or ""):
             why = "شماره حساب واسطه تو این پیام نیست"
         elif "موفق" not in (receipt.text or receipt.caption or ""):
