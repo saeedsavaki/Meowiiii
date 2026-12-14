@@ -2307,9 +2307,15 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         # و پنل جدید باز نشه») — reply رمز + مبلغ to this panel;
         # amount formats 1m / ۱م / ۱۰۰۰۰۰۰ all parse.
         await query.answer()
+        # راهنمای بازیکن با مثال (Saeed, 2026-12-15 ~00:03 Tehran:
+        # «وقتی میزنی رو میز خصوصی تو توضیحات اینم بنویس که مثلا
+        # 10m 1900 دارت برای راهنمای بازیکن»).
         ptext = ("🔒 میز خصوصی با رمز\n\n"
-                 "در جواب همین پنل رمز و مبلغ رو بفرست:\n"
-                 "1234 10m\n"
+                 "در جواب همین پنل مبلغ، رمز و اسم بازی رو بفرست:\n"
+                 "10m 1900 دارت\n"
+                 "یعنی 10m مبلغه، 1900 رمزه و دارت اسم بازیه.\n"
+                 "بازی‌ها: چرخ شانس، تاس، بولینگ، بسکتبال، دارت، شیر یا خط\n"
+                 "برای شیر یا خط طرف رو هم بگو: 10m 1900 شیر یا خط شیر\n"
                  "مبلغ این‌جوری هم می‌شه: 10m یا ۱۰م یا 10000000\n"
                  f"حداقل مبلغ: {fmt(settings.min_entry)} میوپوینت")
         await query.edit_message_text(
@@ -3105,19 +3111,47 @@ async def _private_setup_reply(update, context) -> bool:
     if panel_id != msg.reply_to_message.message_id:
         return False
     parts = msg.text.strip().split()
-    if len(parts) != 2:
-        err = "این‌جوری بفرست: رمز مبلغ\nمثلاً: 1234 10m"
+    game, coin_side = "wheel", None
+    if len(parts) >= 3 and _parse_coin_amount(parts[0]) is not None:
+        # Panel guide format (Saeed, 2026-12-15): «10m 1900 دارت»
+        # — amount, password, game name (coin: + شیر/خط).
+        amount, password = _parse_coin_amount(parts[0]), parts[1]
+        rest = " ".join(parts[2:])
+        for name in sorted(_PRIVATE_GAMES, key=len, reverse=True):
+            if rest == name or rest.startswith(name + " "):
+                game = _PRIVATE_GAMES[name]
+                tail = rest[len(name):].strip()
+                if tail in ("شیر", "خط"):
+                    coin_side = tail
+                elif tail:
+                    game = None
+                break
+        else:
+            game = None
+        if game is None:
+            err = ("این‌جوری بفرست: مبلغ رمز اسم بازی\n"
+                   "مثلاً: 10m 1900 دارت")
+            await msg.reply_text(err, entities=_ents(err))
+            return True
+        if game == "coin" and coin_side is None:
+            coin_side = "شیر"
+    elif len(parts) == 2:
+        # Legacy panel format: «1234 10m» (password, amount, wheel).
+        password, amount = parts[0], _parse_coin_amount(parts[1])
+    else:
+        err = ("این‌جوری بفرست: مبلغ رمز اسم بازی\n"
+               "مثلاً: 10m 1900 دارت")
         await msg.reply_text(err, entities=_ents(err))
         return True
-    password, amount = parts[0], _parse_coin_amount(parts[1])
     if amount is None or amount < settings.min_entry:
-        err = _min_entry_text() + "\nمثلاً: 1234 10m"
+        err = _min_entry_text() + "\nمثلاً: 10m 1900 دارت"
         await msg.reply_text(err, entities=_ents(err))
         return True
     await rds.get_redis().delete(f"private_setup:{chat_id}:{user_id}")
     try:
         table = await db.create_table(
-            chat_id, user_id, "2", amount, panel_message_id=panel_id)
+            chat_id, user_id, "2", amount, panel_message_id=panel_id,
+            game=game, coin_side=coin_side)
     except ValueError:
         text2 = _insufficient_text(int(user["balance"]))
         await msg.reply_text(text2, reply_markup=_charge_keyboard(),
