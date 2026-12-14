@@ -95,6 +95,13 @@ CREATE TABLE IF NOT EXISTS deposit_claims (
 -- date+time+amount+source hash (tx_key) is unique too (2026-12-15).
 ALTER TABLE deposit_claims ADD COLUMN IF NOT EXISTS tx_key TEXT;
 DROP INDEX IF EXISTS idx_deposit_claims_tx_key;
+-- Meowie edits the SAME panel message for every new transfer, so
+-- (chat, message) uniqueness blocks legitimate later deposits on
+-- that panel (Saeed, 2026-12-15 02:26: new 5,000,000 transfer,
+-- bot said «قبلاً شارژ شده»). The tx_key count guard is the real
+-- duplicate check now.
+ALTER TABLE deposit_claims
+    DROP CONSTRAINT IF EXISTS deposit_claims_chat_id_receipt_message_id_key;
 CREATE INDEX IF NOT EXISTS idx_deposit_claims_tx_key
     ON deposit_claims (tx_key) WHERE tx_key IS NOT NULL;
 
@@ -369,6 +376,15 @@ async def claim_deposit(telegram_id: int, chat_id: int,
                     "SELECT count(*) FROM deposit_claims WHERE tx_key = $1",
                     tx_key)
                 if claimed >= max(1, tx_limit):
+                    return None
+            else:
+                # No date/time read (truncated panel): fall back to
+                # one claim per panel message.
+                exists = await conn.fetchval(
+                    "SELECT 1 FROM deposit_claims WHERE chat_id = $1 "
+                    "AND receipt_message_id = $2",
+                    chat_id, receipt_message_id)
+                if exists:
                     return None
             claim = await conn.fetchrow(
                 "INSERT INTO deposit_claims"
