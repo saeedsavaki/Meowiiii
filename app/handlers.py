@@ -1882,8 +1882,9 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         amount = _parse_deposit_receipt(receipt.text or receipt.caption or "")
     if amount is None and receipt is not None:
         # Transactions panel + remembered intent amount = auto credit.
-        _panel = receipt.text or receipt.caption or ""
-        if "تراکنش" in _panel and "کارت به کارت" in _panel:
+        _panel = (receipt.text or receipt.caption or "").replace(
+            "ي", "ی").replace("ك", "ک").replace("\u200c", " ")
+        if "تراکنش" in _panel:
             _intent = await rds.get_redis().get(
                 f"dep_intent:{msg.chat_id}:{user['telegram_id']}")
             if _intent and int(_intent) >= settings.min_entry:
