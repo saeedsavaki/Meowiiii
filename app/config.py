@@ -248,6 +248,8 @@ class Settings:
     emoji_keycap2: str = os.getenv("EMOJI_KEYCAP2", "5843861725618642819")
     emoji_keycap3: str = os.getenv("EMOJI_KEYCAP3", "5843973811380167207")
     emoji_keycap4: str = os.getenv("EMOJI_KEYCAP4", "5846158858812136854")
+    emoji_keycap5: str = os.getenv("EMOJI_KEYCAP5", "5846159120805141727")
+    emoji_keycap6: str = os.getenv("EMOJI_KEYCAP6", "5845716047683921674")
     # Copy-button icon (📋 itself is in no pack; 📝 from MeowieQ).
     emoji_copy: str = os.getenv("EMOJI_COPY", "5859215993183674044")
     # Saeed 2026-12-14 ~19:35 re-sent MeowieQ/MeowieeeQ («مثلا دکمه

@@ -43,6 +43,8 @@ _MAP: tuple[tuple[str, str], ...] = (
     ("2️⃣", "keycap2"),
     ("3️⃣", "keycap3"),
     ("4️⃣", "keycap4"),
+    ("5️⃣", "keycap5"),
+    ("6️⃣", "keycap6"),
     ("🎰", "wheel"),
     ("🔥", "fire"),
     ("👑", "crown"),

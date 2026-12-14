@@ -2066,8 +2066,8 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
                        + (receipt.text or receipt.caption)[:500]
                        .replace("\n", " ") + "…»")
         err = (f"❌ شارژی انجام نشد: {why}.{snippet}\n"
-               "توی گروه بنویس: تراکنش های اخیر — روی پنل جدیدی که "
-               "Meowie می‌فرسته ریپلای بزن و فقط بنویس: ثبت تراکنش؛ "
+               "دوباره بنویس: بانک میویی، روی «تراکنش های اخیر» بزن "
+               "و روی پنلش ریپلای بزن: ثبت تراکنش؛ "
                "مبلغ رو خودم می‌خونم و درجا خودکار شارژ می‌شی.\n"
                "اگه باز نشد، مبلغ رو هم بنویس: ثبت تراکنش 5m")
         await msg.reply_text(err, entities=_ents(err))
