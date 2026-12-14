@@ -1,4 +1,0 @@
-python-telegram-bot[webhooks,job-queue]==22.8
-asyncpg==0.29.0
-redis==5.0.8
-python-dotenv==1.0.1
