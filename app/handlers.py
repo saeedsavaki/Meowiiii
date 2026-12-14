@@ -2054,9 +2054,9 @@ def _menu_keyboard() -> InlineKeyboardMarkup:
         [_btn("🎲 تاس", "game:dice", style="primary"), _btn("🎳 بولینگ", "game:bowling", style="success")],
         [_btn("🏀 بسکتبال", "game:basketball", style="success"), _btn("🎯 دارت", "game:dart", style="primary")],
         [_btn("🪙 شیر یا خط", "game:coin", style="success", emoji="coin"),
-         _btn("🏦 بانک", "bank:open", style="primary", emoji="bank")],
+         _btn("🔒 میز خصوصی", "private:open", style="primary")],
         [_btn("👤 پروفایل", "prof:show", style="primary"), _btn("🧾 تاریخچه", "prof:history", style="success")],
-        [_btn("🔒 میز خصوصی", "private:open", style="success"),
+        [_btn("🏦 بانک", "bank:open", style="success", emoji="bank"),
          _btn("📜 قوانین کازینو", "rules:show", style="primary")],
     ])
 
