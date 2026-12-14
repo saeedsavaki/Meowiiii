@@ -2380,7 +2380,6 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
                  "10m 1900 دارت\n"
                  "یعنی 10m مبلغه، 1900 رمزه و دارت اسم بازیه.\n"
                  "بازی‌ها: چرخ شانس، تاس، بولینگ، بسکتبال، دارت، شیر یا خط\n"
-                 "برای شیر یا خط طرف رو هم بگو: 10m 1900 شیر یا خط شیر\n"
                  "مبلغ این‌جوری هم می‌شه: 10m یا ۱۰م یا 10000000\n"
                  f"حداقل مبلغ: {fmt(settings.min_entry)} میوپوینت")
         await query.edit_message_text(

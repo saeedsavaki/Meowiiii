@@ -14,6 +14,9 @@ class PrivatePanelGuide(unittest.TestCase):
     def test_panel_shows_example(self):
         self.assertIn("10m 1900 دارت", HANDLERS)
         self.assertIn("یعنی 10m مبلغه، 1900 رمزه و دارت اسم بازیه", HANDLERS)
+        # Saeed, 2026-12-15 ~00:12 Tehran (msg 1685): remove the
+        # coin-side example line from the panel entirely.
+        self.assertNotIn("برای شیر یا خط طرف رو هم بگو", HANDLERS)
 
     def test_panel_reply_parses_amount_password_game(self):
         setup = HANDLERS.split("async def _private_setup_reply", 1)[1]
