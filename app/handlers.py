@@ -2165,23 +2165,25 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         return
 
     if data == "bank:withdraw":
+        # Same panel edits into the withdraw prompt (Saeed,
+        # 2026-12-14 ~22:22 Tehran: «برای برداشت از بانک پنل جدا
+        # باز میکنه») — never a separate message. The amount reply
+        # targets this same panel message id.
         await query.answer()
         fee = await db.get_withdraw_fee()
-        msg = await context.bot.send_message(
-            chat_id=chat_id,
-            text="💸 برداشت 🪙\n\n"
+        wtext = ("💸 برداشت 🪙\n\n"
                  "مبلغ برداشت رو در جواب همین پیام بفرست.\n"
                  f"حداقل برداشت: {fmt(settings.min_entry)} میوپوینت\n"
                  f"💸 کارمزد برداشت: {services.fee_display(fee)}\n"
-                 f"حسابت: 💰 {fmt(int(user['balance']))}",
-        entities=_ents("💸 برداشت 🪙\n\n"
-                 "مبلغ برداشت رو در جواب همین پیام بفرست.\n"
-                 f"حداقل برداشت: {fmt(settings.min_entry)} میوپوینت\n"
-                 f"💸 کارمزد برداشت: {services.fee_display(fee)}\n"
-                 f"حسابت: 💰 {fmt(int(user['balance']))}"))
+                 f"حسابت: 💰 {fmt(int(user['balance']))}")
+        await query.edit_message_text(
+            wtext,
+            reply_markup=InlineKeyboardMarkup(
+                [[_btn("⬅️ برگرد", "bank:open", style="danger")]]),
+            entities=_ents(wtext))
         await rds.get_redis().set(
             f"bank_withdraw:{chat_id}:{user_id}",
-            json.dumps({"panel_message_id": msg.message_id}),
+            json.dumps({"panel_message_id": query.message.message_id}),
             ex=settings.table_ttl_seconds,
         )
         return
