@@ -1923,12 +1923,34 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
                  == settings.bank_bot_username.lower())):
         amount = _parse_deposit_receipt(receipt.text or receipt.caption or "")
     if amount is None and receipt is not None:
-        # Transactions panel + remembered intent amount = auto credit.
-        _panel = (receipt.text or receipt.caption or "").replace(
-            "ي", "ی").replace("ك", "ک").replace("\u200c", " ")
-        if True:  # intent amount is the proof; panel text may truncate
-            _intent = await rds.get_redis().get(
-                f"dep_intent:{msg.chat_id}:{user['telegram_id']}")
+        # Intent amount alone is NEVER proof of payment (Saeed test,
+        # 2026-12-15 02:18: typed «6m <account>», deliberately did
+        # not complete the transfer, and the bot credited 6,000,000).
+        # Auto-credit only when the panel itself lists a matching
+        # transfer (amount + date/time) to the intermediary.
+        _panel_text = receipt.text or receipt.caption or ""
+        _entries = (rules.deposit_transactions_entries(
+                        _panel_text, settings.bank_account_number)
+                    or rules.deposit_transactions_entries(
+                        _panel_text, "445566778899"))
+        _intent = await rds.get_redis().get(
+            f"dep_intent:{msg.chat_id}:{user['telegram_id']}")
+        if _intent and _entries and not any(
+                e["amount"] == int(_intent) and e["occurred_at"]
+                for e in _entries):
+            err = ("❌ تراکنشی با این مبلغ توی «تراکنش‌های اخیر» نیست؛ "
+                   "پرداخت کامل نشده یا هنوز ثبت نشده. اول کارت‌به‌کارت "
+                   "رو کامل کن، بعد روی پنل تراکنش‌های اخیر ریپلای بزن "
+                   "و بنویس: ثبت تراکنش")
+            await msg.reply_text(err, entities=_ents(err))
+            return
+        if _entries and _intent:
+            _intent = _intent if any(
+                e["amount"] == int(_intent) and e["occurred_at"]
+                for e in _entries) else None
+        else:
+            _intent = None
+        if _intent:
             if _intent and int(_intent) >= settings.min_entry:
                 _amt = int(_intent)
                 new_balance = await db.claim_deposit(
