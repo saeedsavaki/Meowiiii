@@ -1336,6 +1336,36 @@ async def _ticket_reply(update: Update, context: ContextTypes.DEFAULT_TYPE) -> b
     return True
 
 
+
+def _charge_keyboard() -> InlineKeyboardMarkup:
+    """شارژ سریع (Saeed, 2026-12-14): insufficient balance gets a
+    one-tap bank/charge button instead of a dead-end error."""
+    return InlineKeyboardMarkup([[
+        _btn("💰 شارژ سریع", "bank:open", style="success", emoji="money")]])
+
+
+def _insufficient_text(balance: int | None = None) -> str:
+    text = "❌ موجودیت برای مبلغ شرط این میز کافی نیست."
+    if balance is not None:
+        text += f"\nحسابت: 💰 {fmt(int(balance))} میوپوینت"
+    return text + "\nاز دکمه زیر سریع شارژ کن 👇"
+
+
+async def _announce_big_table(context, table: dict) -> None:
+    """اعلان میز باز (Saeed, 2026-12-14): entry >= 50M gets a
+    group announcement so players notice the big table."""
+    try:
+        if int(table["entry_amount"]) < 50_000_000:
+            return
+        text = (f"🔥 میز بزرگ {services.game_label(table.get('game'))} باز شد!\n"
+                f"💸 مبلغ شرط: {fmt(int(table['entry_amount']))} میوپوینت\n"
+                f"👑 جایزه: {fmt(int(table['prize']))} میوپوینت\n"
+                "روی پنل میز بزن: بشین سر میز 👇")
+        await context.bot.send_message(
+            chat_id=table["chat_id"], text=text, entities=_ents(text))
+    except Exception:
+        pass
+
 async def _create_mini_table(update: Update,
                              context: ContextTypes.DEFAULT_TYPE,
                              user: dict, game: str, amount: int,
@@ -1466,7 +1496,9 @@ async def mini_game_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE,
             panel_message_id=panel_message_id,
             game=game, coin_side=coin_side)
     except ValueError:
-        await msg.reply_text("❌ موجودیت برای مبلغ شرط این میز کافی نیست.", entities=_ents("❌ موجودیت برای مبلغ شرط این میز کافی نیست."))
+        text = _insufficient_text(int(user["balance"]))
+        await msg.reply_text(text, reply_markup=_charge_keyboard(),
+                             entities=_ents(text))
         return
     await _send_table(update, context, table)
 
@@ -2108,9 +2140,10 @@ async def _maybe_create_table(update: Update, context: ContextTypes.DEFAULT_TYPE
                 await context.bot.send_message(
                     chat_id=chat_id, text=_min_entry_text(), entities=_ents(_min_entry_text()))
             else:
+                text = _insufficient_text(int(user["balance"]))
                 await context.bot.send_message(
-                    chat_id=chat_id,
-                    text="❌ موجودیت برای مبلغ شرط این میز کافی نیست.", entities=_ents("❌ موجودیت برای مبلغ شرط این میز کافی نیست."))
+                    chat_id=chat_id, text=text,
+                    reply_markup=_charge_keyboard(), entities=_ents(text))
             return False
         await rds.clear_setup(chat_id, user_id)
     await _send_table(update, context, table)
@@ -2187,7 +2220,9 @@ async def qamar_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if str(exc) == "below_min_entry":
             await msg.reply_text(_min_entry_text(), entities=_ents(_min_entry_text()))
         else:
-            await msg.reply_text("❌ موجودیت برای مبلغ شرط این میز کافی نیست.", entities=_ents("❌ موجودیت برای مبلغ شرط این میز کافی نیست."))
+            text = _insufficient_text(int(user["balance"]))
+            await msg.reply_text(text, reply_markup=_charge_keyboard(),
+                                 entities=_ents(text))
         return
     await _send_table(update, context, table)
 
@@ -2620,6 +2655,7 @@ async def _send_table(update: Update, context: ContextTypes.DEFAULT_TYPE, table:
             context, table["chat_id"], int(panel_id), text, keyboard):
         await db.set_table_message(table["id"], int(panel_id))
         table["table_message_id"] = int(panel_id)
+        await _announce_big_table(context, table)
         return
     msg = await context.bot.send_message(
         chat_id=table["chat_id"], text=text, reply_markup=keyboard,
@@ -2627,6 +2663,7 @@ async def _send_table(update: Update, context: ContextTypes.DEFAULT_TYPE, table:
     )
     await db.set_table_message(table["id"], msg.message_id)
     table["table_message_id"] = msg.message_id
+    await _announce_big_table(context, table)
 
 
 async def _refresh_table(context: ContextTypes.DEFAULT_TYPE, table: dict,
@@ -2656,6 +2693,18 @@ async def _on_join(update: Update, context: ContextTypes.DEFAULT_TYPE,
                    user: dict, table_id: str, team: int | None = None) -> None:
     query = update.callback_query
     user_id = int(user["telegram_id"])
+    _pw = await rds.get_redis().get(f"table_pw:{table_id}")
+    _tbl = await db.get_table(table_id) if _pw else None
+    if _pw and _tbl and int(_tbl["creator_id"]) != user_id:
+        await rds.get_redis().set(
+            f"table_join_pw:{_tbl['chat_id']}:{user_id}",
+            json.dumps({"table_id": table_id, "team": team,
+                        "panel_message_id": _tbl.get("table_message_id")}),
+            ex=settings.table_ttl_seconds)
+        await query.answer(
+            "🔒 این میز خصوصیه؛ رمز رو در جواب پنل میز بفرست.",
+            show_alert=True)
+        return
     async with rds.user_lock(user_id):
         ok, reason = await db.join_table(table_id, user_id, team)
     table = await db.get_table(table_id)
@@ -2674,6 +2723,11 @@ async def _on_join(update: Update, context: ContextTypes.DEFAULT_TYPE,
             "team_full": "❌ این تیم پر شده؛ اون یکی تیم رو انتخاب کن.",
         }
         await query.answer(messages.get(reason, "❌ نمی‌تونی جوین بشی."), show_alert=True)
+        if reason == "insufficient_balance":
+            text = _insufficient_text(int(user["balance"]))
+            await context.bot.send_message(
+                chat_id=table["chat_id"], text=text,
+                reply_markup=_charge_keyboard(), entities=_ents(text))
         return
     await query.answer("✅ به میز پیوستی!")
     # If the table just filled up, the game starts — announced by
@@ -2900,6 +2954,91 @@ async def _on_cancel(update: Update, context: ContextTypes.DEFAULT_TYPE,
     await query.answer("میز لغو شد، ورودی برگشت.")
 
 
+
+# --- میز خصوصی با رمز (Saeed, 2026-12-14) -------------------------------
+# «میز خصوصی <رمز> <مبلغ>» creates a wheel duel; password in Redis
+# (table_pw:{id}, table TTL). Non-creator join prompts for the
+# password as a reply to the table panel; correct password joins
+# via the normal join_table (deducts then, never before).
+
+async def _private_table_cmd(update, context, text: str) -> bool:
+    parts = text.split()
+    if len(parts) < 2 or parts[0] != "میز" or parts[1] != "خصوصی":
+        return False
+    user = await _ensure_user(update)
+    msg = update.message
+    if user is None or msg is None:
+        return True
+    if len(parts) != 4:
+        err = "میز خصوصی این‌جوری ساخته می‌شه:\nمیز خصوصی <رمز> <مبلغ>\nمثلاً: میز خصوصی 1234 10م"
+        await msg.reply_text(err, entities=_ents(err))
+        return True
+    password, amount = parts[2], _parse_coin_amount(parts[3])
+    if amount is None or amount < settings.min_entry:
+        err = _min_entry_text() + "\nمثلاً: میز خصوصی 1234 10م"
+        await msg.reply_text(err, entities=_ents(err))
+        return True
+    try:
+        table = await db.create_table(
+            msg.chat_id, int(user["telegram_id"]), "2", amount)
+    except ValueError:
+        text2 = _insufficient_text(int(user["balance"]))
+        await msg.reply_text(text2, reply_markup=_charge_keyboard(),
+                             entities=_ents(text2))
+        return True
+    await rds.get_redis().set(
+        f"table_pw:{table['id']}", password,
+        ex=settings.table_ttl_seconds + 60)
+    await _send_table(update, context, table)
+    note = "🔒 میز خصوصی ساخته شد؛ فقط کسی که رمز رو داره می‌تونه بشینه."
+    await msg.reply_text(note, entities=_ents(note))
+    return True
+
+
+async def _private_password_reply(update, context) -> bool:
+    msg = update.message
+    if msg is None or msg.reply_to_message is None or not msg.text:
+        return False
+    user = await _ensure_user(update)
+    if user is None:
+        return False
+    chat_id = update.effective_chat.id
+    user_id = int(user["telegram_id"])
+    raw = await rds.get_redis().get(f"table_join_pw:{chat_id}:{user_id}")
+    if not raw:
+        return False
+    try:
+        state = json.loads(raw)
+    except ValueError:
+        return False
+    if state.get("panel_message_id") != msg.reply_to_message.message_id:
+        return False
+    table_id = state.get("table_id")
+    password = await rds.get_redis().get(f"table_pw:{table_id}")
+    if not password or msg.text.strip() != password:
+        err = "❌ رمز اشتباهه؛ مبلغی از حسابت کم نشد."
+        await msg.reply_text(err, entities=_ents(err))
+        return True
+    await rds.get_redis().delete(f"table_join_pw:{chat_id}:{user_id}")
+    async with rds.user_lock(user_id):
+        ok, reason = await db.join_table(table_id, user_id, state.get("team"))
+    if not ok:
+        if reason == "insufficient_balance":
+            text = _insufficient_text(int(user["balance"]))
+            await msg.reply_text(text, reply_markup=_charge_keyboard(),
+                                 entities=_ents(text))
+        else:
+            err = "❌ نشد بشینی سر این میز؛ شاید پر شده یا مهلتش تموم شده."
+            await msg.reply_text(err, entities=_ents(err))
+        return True
+    ok_text = "✅ رمز درسته، به میز خصوصی پیوستی!"
+    await msg.reply_text(ok_text, entities=_ents(ok_text))
+    table = await db.get_table(table_id)
+    if table:
+        await _refresh_table(context, table)
+    return True
+
+
 # --- group moderation (Saeed, 2026-12-14 ~23:18 Tehran) ------------------
 # «برای سکوت کردن کاربر در گروه کلمه سکوت و mute کار کنه و کاربر
 # سکوت بشه و نتونه چت بده در گروه / کلمه بن و ban کار کنن برای
@@ -2987,6 +3126,43 @@ async def _moderation_cmd(update: Update,
     return True
 
 
+
+_LINK_RE = re.compile(
+    r"(https?://|www\.|t\.me/|telegram\.me/|@[A-Za-z][A-Za-z0-9_]{4,})",
+    re.IGNORECASE)
+
+
+async def _anti_spam(update, context) -> bool:
+    """ضداسپم (Saeed, 2026-12-14): non-admin links in the allowed
+    group are deleted with a brief warning. Admins/owner exempt;
+    bot commands (no links) never match."""
+    msg = update.message
+    if msg is None or not msg.text or msg.from_user is None \
+            or msg.from_user.is_bot:
+        return False
+    chat = update.effective_chat
+    if chat is None or getattr(chat, "type", None) == "private":
+        return False
+    if settings.allowed_chat_id and int(chat.id) != settings.allowed_chat_id:
+        return False
+    if not _LINK_RE.search(msg.text):
+        return False
+    if await _is_admin(int(msg.from_user.id)):
+        return False
+    try:
+        await msg.delete()
+    except Exception:
+        return False
+    name = msg.from_user.first_name or "کاربر"
+    warn = f"🚫 {name}، ارسال لینک تو گروه ممنوعه و پیامت حذف شد."
+    try:
+        await context.bot.send_message(
+            chat_id=chat.id, text=warn, entities=_ents(warn))
+    except Exception:
+        pass
+    return True
+
+
 # --- generic text router -------------------------------------------------------
 
 async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -3015,6 +3191,10 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         return
     if await _moderation_cmd(update, context):
         return
+    if await _anti_spam(update, context):
+        return
+    if await _private_password_reply(update, context):
+        return
     if await _admin_add_reply(update, context):
         return
     if await _admin_lookup_reply(update, context):
@@ -3036,7 +3216,7 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     _command_like = (
         _first in ("قمار", "کازینو", "موجودی", "بانک", "پروفایل", "پروف",
                    "تاریخچه", "تیکت", "تاس", "بولینگ", "بسکتبال", "دارت",
-                   "شیر", "ثبت", "انتقال", "میو")
+                   "شیر", "ثبت", "انتقال", "میو", "میز")
         or (msg.reply_to_message is not None
             and msg.reply_to_message.from_user is not None
             and msg.reply_to_message.from_user.is_bot))
@@ -3084,7 +3264,9 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         , entities=_ents("برای شروع میز قمار بنویس: قمار یا کازینو\n"
             "«میو کازینو» فقط اسم باته، دستور نیست."))
         return
-    if text in ("پروفایل", "پروف"):
+    if text.startswith("میز خصوصی"):
+        await _private_table_cmd(update, context, text)
+    elif text in ("پروفایل", "پروف"):
         await profile_cmd(update, context)
     elif text in ("تاریخچه بانک", "تاریخچه واریز و برداشت", "تاریخچه واریز برداشت"):
         await history_cmd(update, context, bank_only=True)

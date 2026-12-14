@@ -1342,7 +1342,21 @@ async def profile_stats(telegram_id: int) -> dict | None:
             FROM table_players p JOIN tables t ON t.id = p.table_id
             WHERE p.user_id = $1
             """, telegram_id)
+        per_game = await conn.fetch(
+            """
+            SELECT COALESCE(t.game,'wheel') AS game,
+                   count(*) AS played,
+                   count(*) FILTER (WHERE EXISTS
+                       (SELECT 1 FROM transactions x
+                        WHERE x.user_id=p.user_id AND x.table_id=t.id
+                          AND x.kind='win')) AS wins
+            FROM table_players p JOIN tables t ON t.id = p.table_id
+            WHERE p.user_id = $1 AND t.status='finished'
+            GROUP BY COALESCE(t.game,'wheel')
+            """, telegram_id)
         out = dict(user); out.update({k: int(v) for k, v in dict(agg).items()})
+        out["per_game"] = {r["game"]: (int(r["played"]), int(r["wins"]))
+                           for r in per_game}
         out.update({k: int(v) for k, v in dict(games).items()})
         out["rank"] = int(rank)
         return out
@@ -1403,3 +1417,32 @@ async def close_ticket(ticket_id: int, admin_id: int) -> dict | None:
             " answered_at=now() WHERE id=$1 AND status='open'"
             " RETURNING id, user_id", ticket_id, admin_id)
         return dict(row) if row else None
+
+
+async def daily_report() -> dict:
+    """Today's (Asia/Tehran) money sums for the owner daily report."""
+    async with pool().acquire() as conn:
+        row = await conn.fetchrow(
+            """
+            SELECT
+              COALESCE(SUM(amount) FILTER (WHERE kind IN
+                  ('deposit','bank_deposit','charge')),0) AS deposits,
+              count(*) FILTER (WHERE kind IN
+                  ('deposit','bank_deposit','charge')) AS deposit_count,
+              COALESCE(SUM(-amount) FILTER (WHERE kind='withdraw'),0)
+                  AS withdrawn,
+              count(*) FILTER (WHERE kind='withdraw') AS withdraw_count,
+              COALESCE(SUM(amount) FILTER (WHERE kind='commission'),0)
+                  AS commission,
+              COALESCE(SUM(amount) FILTER (WHERE kind IN
+                  ('transfer_fee_income','withdraw_fee_income')),0)
+                  AS fees,
+              COALESCE(SUM(-amount) FILTER (WHERE kind='entry'),0)
+                  AS wagered,
+              count(DISTINCT table_id) FILTER (WHERE kind='entry')
+                  AS tables
+            FROM transactions
+            WHERE (created_at AT TIME ZONE 'Asia/Tehran')::date
+                  = (now() AT TIME ZONE 'Asia/Tehran')::date
+            """)
+        return {k: int(v) for k, v in dict(row).items()}

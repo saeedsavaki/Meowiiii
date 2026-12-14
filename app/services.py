@@ -123,6 +123,10 @@ TX_LABELS = {
 def profile_text(st: dict) -> str:
     name = st.get("first_name") or st.get("username") or str(st["telegram_id"])
     win_rate = (st["wins"] * 100 // st["finished"]) if st["finished"] else 0
+    per_game = st.get("per_game") or {}
+    game_lines = "".join(
+        f"\n{game_label(g)}: {played} بازی | 👑 {wins} برد"
+        for g, (played, wins) in sorted(per_game.items()) if played)
     return (
         f"👤 پروفایل {name} 🪙\n"
         "━━━━━━━━━━━━━━\n"
@@ -139,6 +143,8 @@ def profile_text(st: dict) -> str:
         f"💰 واریز بانک: {fmt(st['deposits'])} ({st['deposit_count']} بار)\n"
         f"💸 برداشت: {fmt(st['withdrawn'])} ({st['withdraw_count']} بار)\n"
         f"📤 انتقال داده: {fmt(st['sent'])} | 📥 انتقال گرفته: {fmt(st['received'])}"
+        + (f"\n━━━━━━━━━━━━━━\n🎲 آمار هر بازی:{game_lines}"
+           if game_lines else "")
     )
 
 

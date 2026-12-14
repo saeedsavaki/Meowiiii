@@ -13,6 +13,7 @@ Run:
 from __future__ import annotations
 
 import logging
+from datetime import time as dt_time, timezone
 
 from telegram import Update
 from telegram.ext import (
@@ -26,7 +27,7 @@ from telegram.ext import (
 )
 
 from . import backup, db, handlers, logguard, redis_client as rds
-from .config import settings
+from .config import fmt, settings
 from .premium import premium_entities as _ents
 
 logging.basicConfig(
@@ -142,6 +143,25 @@ async def backup_job(context) -> None:
             pass
 
 
+
+async def daily_report_job(context) -> None:
+    """گزارش روزانه ادمین (Saeed, 2026-12-14): today's deposits /
+    withdrawals / commission / fees to the owner PV only."""
+    try:
+        r = await db.daily_report()
+        text = ("📊 گزارش روزانه کازینو میویی\n"
+                "━━━━━━━━━━━━━━\n"
+                f"💰 واریز: {fmt(r['deposits'])} ({r['deposit_count']} بار)\n"
+                f"💸 برداشت: {fmt(r['withdrawn'])} ({r['withdraw_count']} بار)\n"
+                f"🎰 مجموع شرط‌ها: {fmt(r['wagered'])} روی {r['tables']} میز\n"
+                f"💼 کمیسیون میزها: {fmt(r['commission'])}\n"
+                f"🧾 کارمزدها: {fmt(r['fees'])}")
+        await context.bot.send_message(
+            chat_id=settings.owner_id, text=text, entities=_ents(text))
+    except Exception:
+        log.exception("daily report failed")
+
+
 async def cleanup_logs_job(context) -> None:
     """JobQueue task, every 6h: the log guardian (Saeed, 2026-12-11)
     deletes old rotated logs so the host's disk never fills up."""
@@ -195,6 +215,9 @@ def build_app() -> Application:
         filters.UpdateType.EDITED_MESSAGE & filters.TEXT, handlers.on_text))
     app.job_queue.run_repeating(expire_tables, interval=10, first=10)
     app.job_queue.run_repeating(health_job, interval=60, first=30)
+    # Daily owner report 23:30 Tehran = 20:00 UTC.
+    app.job_queue.run_daily(
+        daily_report_job, time=dt_time(20, 0, tzinfo=timezone.utc))
     # Log guardian (Saeed, 2026-12-11): auto-delete old logs every 6h.
     app.job_queue.run_repeating(
         cleanup_logs_job, interval=6 * 3600, first=3600)
