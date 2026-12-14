@@ -410,6 +410,30 @@ async def deposit_claim_exists(chat_id: int, receipt_message_id: int) -> bool:
             chat_id, receipt_message_id))
 
 
+async def adjust_balance(telegram_id: int, delta: int) -> int | None:
+    """Owner balance correction («اصلاح موجودی -6m», 2026-12-15).
+
+    Atomic; refuses to drive a balance below zero. Ledger row kind
+    'admin_adjust' so the correction is visible in history/backup.
+    """
+    async with pool().acquire() as conn:
+        async with conn.transaction():
+            row = await conn.fetchrow(
+                "UPDATE users SET balance = balance + $2, "
+                "updated_at = now() WHERE telegram_id = $1 "
+                "AND balance + $2 >= 0 RETURNING balance",
+                telegram_id, delta)
+            if row is None:
+                return None
+            new_balance = int(row["balance"])
+            await conn.execute(
+                "INSERT INTO transactions "
+                "(user_id, kind, amount, balance_after) "
+                "VALUES ($1, 'admin_adjust', $2, $3)",
+                telegram_id, delta, new_balance)
+            return new_balance
+
+
 async def withdraw_deduct(telegram_id: int, amount: int) -> tuple[int, int, int] | None:
     """Deduct a withdrawal amount and register the request, atomically.
 

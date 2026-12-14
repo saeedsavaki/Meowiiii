@@ -3521,12 +3521,55 @@ async def _anti_spam(update, context) -> bool:
 
 # --- generic text router -------------------------------------------------------
 
+async def _adjust_balance_cmd(update: Update,
+                              context: ContextTypes.DEFAULT_TYPE) -> bool:
+    """Owner-only «اصلاح موجودی -6m» / «اصلاح موجودی +5m».
+
+    Reply to the target player's message, or no reply to adjust
+    Saeed's own balance (undoing the fake 6,000,000 test credit,
+    2026-12-15). Nobody else can use it.
+    """
+    msg = update.effective_message
+    if msg is None or not msg.text:
+        return False
+    text = msg.text.strip()
+    if not text.startswith("اصلاح موجودی"):
+        return False
+    if not _is_owner(update.effective_user.id
+                     if update.effective_user else None):
+        return True  # silently ignore non-owner attempts
+    arg = text[len("اصلاح موجودی"):].strip()
+    sign = -1 if arg.startswith("-") else 1
+    amount = _parse_coin_amount(arg.lstrip("+-").strip())
+    if amount is None:
+        err = "❌ مثال: اصلاح موجودی -6m یا اصلاح موجودی +5m"
+        await msg.reply_text(err, entities=_ents(err))
+        return True
+    target = update.effective_user
+    if (msg.reply_to_message is not None
+            and msg.reply_to_message.from_user is not None
+            and not msg.reply_to_message.from_user.is_bot):
+        target = msg.reply_to_message.from_user
+    await db.ensure_user(target.id, target.username, target.first_name)
+    new_balance = await db.adjust_balance(int(target.id), sign * amount)
+    if new_balance is None:
+        err = "❌ موجودی بازیکن برای این کسر کافی نیست."
+        await msg.reply_text(err, entities=_ents(err))
+        return True
+    ok = (f"✅ موجودی اصلاح شد: {'−' if sign < 0 else '+'}{fmt(amount)} "
+          f"میو پوینت\n🪙 موجودی جدید: {fmt(new_balance)} میو پوینت")
+    await msg.reply_text(ok, entities=_ents(ok))
+    return True
+
+
 async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Route plain group text. Reply-to-panel amounts are checked first."""
     msg = update.effective_message
     if msg is None or not msg.text:
         return
     text = msg.text.strip()
+    if await _adjust_balance_cmd(update, context):
+        return
     if await _auto_charge_receipt(update, context):
         return
     if await _claim_receipt_reply(update, context):
