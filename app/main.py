@@ -13,6 +13,7 @@ Run:
 from __future__ import annotations
 
 import logging
+import time
 from datetime import time as dt_time, timezone
 
 from telegram import Update
@@ -105,6 +106,17 @@ async def backup_job(context) -> None:
         path = await backup.run_backup()
         if path is None or not settings.backup_send_to_telegram:
             return
+        # Redeploys restart the job (first run 5 min after boot), so
+        # a night of pushes used to spam the owner's PV with a backup
+        # per deploy. Send at most once per backup interval, tracked
+        # in the DB so restarts cannot reset it (Saeed, 2026-12-15).
+        last = await db.get_setting("last_backup_sent_at")
+        if last and time.time() - float(last) < \
+                settings.backup_interval_hours * 3600:
+            log.info("db backup kept local; telegram send skipped "
+                     "(last sent %.1fh ago)",
+                     (time.time() - float(last)) / 3600)
+            return
         size = path.stat().st_size
         if size > BACKUP_TELEGRAM_LIMIT:
             log.warning("db backup too large for telegram: %s (%d bytes)",
@@ -132,6 +144,7 @@ async def backup_job(context) -> None:
                          f"📦 حجم: {max(size // 1024, 1):,} کیلوبایت\n"
                          "این فایل رو نگه دار؛ اگه هاست/دیتابیس پاک شد، "
                          "اطلاعات از همین فایل برمی‌گرده."))
+        await db.set_setting("last_backup_sent_at", str(time.time()))
         log.info("db backup sent to owner telegram: %s", path)
     except Exception:
         log.exception("db backup failed")
