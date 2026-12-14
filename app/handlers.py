@@ -1696,7 +1696,10 @@ async def _auto_charge_receipt(update: Update,
     receipt (db.claim_deposit), so a later «ثبت تراکنش» on the
     same receipt credits nothing twice. Unidentifiable payer:
     leave it for the manual claim, as before."""
-    msg = update.message
+    # effective_message: Meowie EDITS its panel into the receipt
+    # (Saeed screenshot 2026-12-14 22:47 — auto-charge never fired
+    # because only new messages were handled).
+    msg = update.effective_message
     if msg is None or not msg.text or msg.from_user is None \
             or not msg.from_user.is_bot:
         return False
@@ -1725,7 +1728,11 @@ async def _auto_charge_receipt(update: Update,
             user = await db.ensure_user(
                 src.id, src.username, src.first_name)
     if user is None:
-        return False
+        note = ("💰 رسید واریز رو دیدم ولی پرداخت‌کننده از روی رسید "
+                "مشخص نیست. پرداخت‌کننده روی همین رسید ریپلای بزنه "
+                "و بنویسه: ثبت تراکنش — درجا شارژ می‌شه.")
+        await msg.reply_text(note, entities=_ents(note))
+        return True
     new_balance = await db.claim_deposit(
         int(user["telegram_id"]), msg.chat_id, msg.message_id, amount)
     if new_balance is None:
@@ -2832,12 +2839,14 @@ async def _on_cancel(update: Update, context: ContextTypes.DEFAULT_TYPE,
 
 async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Route plain group text. Reply-to-panel amounts are checked first."""
-    msg = update.message
+    msg = update.effective_message
     if msg is None or not msg.text:
         return
     text = msg.text.strip()
     if await _auto_charge_receipt(update, context):
         return
+    if update.edited_message is not None:
+        return  # edits only matter for Meowie receipts, above
     # Admin panel trigger + add-admin reply run BEFORE the
     # player gate: a non-owner admin must be able
     # to open the panel in a private chat too.

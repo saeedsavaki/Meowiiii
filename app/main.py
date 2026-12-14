@@ -189,6 +189,10 @@ def build_app() -> Application:
     # Plain-text router handles موجودی / قمار / کازینو
     # and replies to the setup panel. Commands are excluded.
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handlers.on_text))
+    # Meowie edits its panel into the successful receipt — without
+    # this, instant auto-charge never sees the receipt.
+    app.add_handler(MessageHandler(
+        filters.UpdateType.EDITED_MESSAGE & filters.TEXT, handlers.on_text))
     app.job_queue.run_repeating(expire_tables, interval=10, first=10)
     app.job_queue.run_repeating(health_job, interval=60, first=30)
     # Log guardian (Saeed, 2026-12-11): auto-delete old logs every 6h.
