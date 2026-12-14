@@ -1731,29 +1731,38 @@ def _parse_deposit_receipt(panel_text: str) -> int | None:
                 panel_text, "445566778899"))
 
 
-def _deposit_tx_key(panel_text: str, amount: int,
-                    telegram_id: int) -> str | None:
-    """Identity of one actual transfer: source + destination + amount
-    + the transfer's own date/time from the panel/receipt text.
+def _deposit_tx_identity(panel_text: str, amount: int,
+                         telegram_id: int) -> tuple[str | None, int]:
+    """(tx_key, tx_limit) identifying one actual transfer.
 
-    Reposting the «تراکنش‌های اخیر» panel in a new message must not
-    credit the same transfer again (Saeed, 2026-12-15). None when
-    the text carries no date/time (truncated panel) — then only the
-    per-message claim guard applies, as before.
+    tx_key hashes source + destination + amount + the transfer's own
+    date/time, so reposting the «تراکنش‌های اخیر» panel cannot credit
+    the same transfer again (Saeed, 2026-12-15). tx_limit counts how
+    many identical entries the panel itself lists: two real deposits
+    of the same amount in the same minute both appear there, and
+    both must credit — only claims beyond that count are duplicates.
+    (None, 1) when the text carries no date/time (truncated panel):
+    then only the per-message claim guard applies, as before.
     """
-    entry = (rules.deposit_transactions_entry(
-                 panel_text, settings.bank_account_number)
-             or rules.deposit_transactions_entry(panel_text, "445566778899"))
-    occurred = entry["occurred_at"] if entry else         rules.deposit_datetime_text(panel_text)
+    entries = (rules.deposit_transactions_entries(
+                   panel_text, settings.bank_account_number)
+               or rules.deposit_transactions_entries(
+                   panel_text, "445566778899"))
+    latest = entries[0] if entries else None
+    occurred = latest["occurred_at"] if latest else \
+        rules.deposit_datetime_text(panel_text)
     if not occurred:
-        return None
-    source = (entry or {}).get("source_account") or str(telegram_id)
+        return None, 1
+    source = (latest or {}).get("source_account") or str(telegram_id)
+    limit = sum(1 for e in entries
+                if e["amount"] == amount
+                and e["occurred_at"] == occurred
+                and (e.get("source_account") or str(telegram_id)) == source)
     import hashlib as _hl
-    return _hl.sha256(
+    key = _hl.sha256(
         f"{source}|445566778899|{amount}|{occurred}".encode()
     ).hexdigest()
-
-
+    return key, max(1, limit)
 
 def _receipt_payer_matches(panel_text: str, user: dict) -> bool:
     """Payer check for «ثبت تراکنش» (2026-12-14).
@@ -1834,7 +1843,10 @@ async def _auto_charge_receipt(update: Update,
         return True
     new_balance = await db.claim_deposit(
         int(user["telegram_id"]), msg.chat_id, msg.message_id, amount,
-        tx_key=_deposit_tx_key(msg.text, amount, int(user["telegram_id"])))
+        tx_key=_deposit_tx_identity(msg.text, amount,
+                                    int(user["telegram_id"]))[0],
+        tx_limit=_deposit_tx_identity(msg.text, amount,
+                                      int(user["telegram_id"]))[1])
     if new_balance is None:
         return True  # already charged (manual claim beat us)
     text = ("✅ واریزت درجا ثبت و شارژ شد 🪙\n"
@@ -1876,8 +1888,10 @@ async def _claim_receipt_reply(update: Update,
         return False
     new_balance = await db.claim_deposit(
         int(user["telegram_id"]), msg.chat_id, receipt.message_id, amount,
-        tx_key=_deposit_tx_key(receipt.text or "", amount,
-                               int(user["telegram_id"])))
+        tx_key=_deposit_tx_identity(receipt.text or "", amount,
+                                    int(user["telegram_id"]))[0],
+        tx_limit=_deposit_tx_identity(receipt.text or "", amount,
+                                      int(user["telegram_id"]))[1])
     if new_balance is None:
         return False
     text = ("✅ واریزت درجا ثبت و شارژ شد 🪙\n"
@@ -1920,9 +1934,12 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
                 new_balance = await db.claim_deposit(
                     int(user["telegram_id"]), msg.chat_id,
                     receipt.message_id, _amt,
-                    tx_key=_deposit_tx_key(
+                    tx_key=_deposit_tx_identity(
                         receipt.text or receipt.caption or "", _amt,
-                        int(user["telegram_id"])))
+                        int(user["telegram_id"]))[0],
+                    tx_limit=_deposit_tx_identity(
+                        receipt.text or receipt.caption or "", _amt,
+                        int(user["telegram_id"]))[1])
                 await rds.get_redis().delete(
                     f"dep_intent:{msg.chat_id}:{user['telegram_id']}")
                 if new_balance is None:
@@ -2031,8 +2048,10 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         return
     new_balance = await db.claim_deposit(
         int(user["telegram_id"]), msg.chat_id, receipt.message_id, amount,
-        tx_key=_deposit_tx_key(receipt.text or receipt.caption or "",
-                               amount, int(user["telegram_id"])))
+        tx_key=_deposit_tx_identity(receipt.text or receipt.caption or "",
+                                    amount, int(user["telegram_id"]))[0],
+        tx_limit=_deposit_tx_identity(receipt.text or receipt.caption or "",
+                                      amount, int(user["telegram_id"]))[1])
     if new_balance is None:
         await msg.reply_text("⚠️ این تراکنش قبلاً ثبت و شارژ شده.", entities=_ents("⚠️ این تراکنش قبلاً ثبت و شارژ شده."))
         return

@@ -94,7 +94,8 @@ CREATE TABLE IF NOT EXISTS deposit_claims (
 -- «تراکنش‌های اخیر» panel can be reposted, so the transfer's own
 -- date+time+amount+source hash (tx_key) is unique too (2026-12-15).
 ALTER TABLE deposit_claims ADD COLUMN IF NOT EXISTS tx_key TEXT;
-CREATE UNIQUE INDEX IF NOT EXISTS idx_deposit_claims_tx_key
+DROP INDEX IF EXISTS idx_deposit_claims_tx_key;
+CREATE INDEX IF NOT EXISTS idx_deposit_claims_tx_key
     ON deposit_claims (tx_key) WHERE tx_key IS NOT NULL;
 
 -- Admin panel (Saeed, 2026-12-11 ~21:11 Tehran): bot admins set from
@@ -347,7 +348,7 @@ async def find_user_by_payer(payer: dict) -> dict | None:
 
 async def claim_deposit(telegram_id: int, chat_id: int,
                         receipt_message_id: int, amount: int,
-                        tx_key: str | None = None) -> int | None:
+                        tx_key: str | None = None, tx_limit: int = 1) -> int | None:
     """Credit a Meowie card-to-card deposit claimed via «ثبت تراکنش».
 
     Atomic: the deposit_claims row (unique per chat+receipt message),
@@ -357,6 +358,18 @@ async def claim_deposit(telegram_id: int, chat_id: int,
     """
     async with pool().acquire() as conn:
         async with conn.transaction():
+            if tx_key:
+                # Same amount+minute can legitimately happen twice;
+                # the panel shows both entries, so allow as many
+                # claims as identical entries it lists (tx_limit),
+                # never more (Saeed, 2026-12-15).
+                await conn.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext($1))", tx_key)
+                claimed = await conn.fetchval(
+                    "SELECT count(*) FROM deposit_claims WHERE tx_key = $1",
+                    tx_key)
+                if claimed >= max(1, tx_limit):
+                    return None
             claim = await conn.fetchrow(
                 "INSERT INTO deposit_claims"
                 " (chat_id, receipt_message_id, user_id, amount, tx_key)"

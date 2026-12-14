@@ -127,11 +127,12 @@ def deposit_datetime_text(text: str) -> str | None:
     return None
 
 
-def deposit_transactions_entry(panel_text: str,
+def deposit_transactions_entries(panel_text: str,
                                bank_account_number: str) -> dict | None:
     """Latest intermediary deposit off Meowie's «تراکنش‌های اخیر» panel.
 
-    Returns {amount, occurred_at, source_account} — occurred_at is
+    Returns a list of {amount, occurred_at, source_account}, latest
+    first — occurred_at is
     the transfer's own date+time from its block (None when the panel
     text was truncated before it), source_account is the panel
     owner's account from the header. Together with the amount they
@@ -141,10 +142,10 @@ def deposit_transactions_entry(panel_text: str,
     norm = panel_text.translate(FA_DIGITS).replace("ي", "ی").replace("ك", "ک")
     squashed = re.sub(r"[\s\u200c]+", "", norm)
     if "تراکنش‌هایاخیر" not in squashed and "تراکنشهایاخیر" not in squashed:
-        return None
+        return []
     digits_only = re.sub(r"\D", "", norm)
     if bank_account_number not in digits_only and "Mmd mehdi" not in norm:
-        return None
+        return []
     lines = norm.splitlines()
     source_account = None
     for line in lines:
@@ -155,6 +156,7 @@ def deposit_transactions_entry(panel_text: str,
             if m and m.group(1) != bank_account_number:
                 source_account = m.group(1)
                 break
+    entries = []
     for i, line in enumerate(lines):
         if any(k in line for k in ("سود بانکی", "موجودی", "کارمزد")):
             continue
@@ -179,10 +181,18 @@ def deposit_transactions_entry(panel_text: str,
                 break
         if amount is None:
             continue
-        return {"amount": amount,
-                "occurred_at": deposit_datetime_text("\n".join(block)),
-                "source_account": source_account}
-    return None
+        entries.append(
+            {"amount": amount,
+             "occurred_at": deposit_datetime_text("\n".join(block)),
+             "source_account": source_account})
+    return entries
+
+
+def deposit_transactions_entry(panel_text: str,
+                               bank_account_number: str) -> dict | None:
+    """Latest entry only (see deposit_transactions_entries)."""
+    entries = deposit_transactions_entries(panel_text, bank_account_number)
+    return entries[0] if entries else None
 
 
 def deposit_transactions_amount(panel_text: str,

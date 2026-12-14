@@ -47,6 +47,17 @@ class EntryParser(unittest.TestCase):
             rules.deposit_datetime_text("تاریخ : ۲۴ آذر ۱۴۰۵ , ۰۱:۱۰"),
             "24 آذر 1405 01:10")
 
+    def test_two_identical_same_minute_entries_both_listed(self):
+        block = ("📤 کارت به کارت میویی\n"
+                 "┘─ 💳 شماره حساب مقصد : 445566778899\n"
+                 "┘─ 💰 مبلغ انتقال یافته : 5,000,000 🪙\n"
+                 "┘─ 📅 تاریخ : 24 آذر 1405 , 01:10\n")
+        panel = ("💳 شماره حساب : 334455667788\n🧾 تراکنش های اخیر\n"
+                 + block + block)
+        entries = rules.deposit_transactions_entries(panel, "445566778899")
+        self.assertEqual(len(entries), 2)
+        self.assertEqual(entries[0], entries[1])
+
     def test_no_datetime_is_none(self):
         self.assertIsNone(rules.deposit_datetime_text("کارت به کارت موفق"))
 
@@ -55,12 +66,16 @@ class TxKeyWiring(unittest.TestCase):
     def test_db_unique_tx_key(self):
         db = (ROOT / "app/db.py").read_text()
         self.assertIn("idx_deposit_claims_tx_key", db)
-        self.assertIn("tx_key: str | None = None", db)
+        self.assertIn("tx_limit: int = 1", db)
+        self.assertIn("pg_advisory_xact_lock", db)
 
     def test_handlers_pass_tx_key_everywhere(self):
         handlers = (ROOT / "app/handlers.py").read_text()
-        self.assertIn("def _deposit_tx_key", handlers)
-        self.assertGreaterEqual(handlers.count("tx_key=_deposit_tx_key"), 4)
+        self.assertIn("def _deposit_tx_identity", handlers)
+        self.assertGreaterEqual(
+            handlers.count("tx_key=_deposit_tx_identity"), 4)
+        self.assertGreaterEqual(
+            handlers.count("tx_limit=_deposit_tx_identity"), 4)
 
 
 if __name__ == "__main__":
