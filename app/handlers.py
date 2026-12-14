@@ -1685,6 +1685,58 @@ def _receipt_payer_matches(panel_text: str, user: dict) -> bool:
     return False
 
 
+async def _auto_charge_receipt(update: Update,
+                               context: ContextTypes.DEFAULT_TYPE) -> bool:
+    """Instant deposit (Saeed, 2026-12-14 ~22:32 Tehran: «بازیکنی
+    که واریز میکنه باید درجا بعد بررسی حسابش شارژ بشه ولی طول
+    میکشه»): the delay was the manual «ثبت تراکنش» reply step.
+    When Meowie's successful receipt lands in the group, charge
+    the payer immediately — payer from the receipt text, else the
+    player whose message the receipt replies to. One claim per
+    receipt (db.claim_deposit), so a later «ثبت تراکنش» on the
+    same receipt credits nothing twice. Unidentifiable payer:
+    leave it for the manual claim, as before."""
+    msg = update.message
+    if msg is None or not msg.text or msg.from_user is None \
+            or not msg.from_user.is_bot:
+        return False
+    if settings.bank_bot_username and \
+            (msg.from_user.username or "").lower() != \
+            settings.bank_bot_username.lower():
+        return False
+    if settings.allowed_chat_id and \
+            int(msg.chat_id) != settings.allowed_chat_id:
+        return False  # receipts only auto-charge in Saeed's group
+    amount = _parse_deposit_receipt(msg.text)
+    if amount is None or amount < settings.min_entry:
+        return False
+    payer = rules.deposit_receipt_payer(
+        msg.text, settings.bank_account_number)
+    user = await db.find_user_by_payer(payer) if payer else None
+    if user is None and msg.reply_to_message is not None:
+        src = msg.reply_to_message.from_user
+        if src is not None and not src.is_bot:
+            if payer and not _receipt_payer_matches(
+                    msg.text, {"telegram_id": src.id,
+                               "username": src.username,
+                               "first_name": src.first_name,
+                               "bank_account": None}):
+                return False
+            user = await db.ensure_user(
+                src.id, src.username, src.first_name)
+    if user is None:
+        return False
+    new_balance = await db.claim_deposit(
+        int(user["telegram_id"]), msg.chat_id, msg.message_id, amount)
+    if new_balance is None:
+        return True  # already charged (manual claim beat us)
+    text = ("✅ واریزت درجا ثبت و شارژ شد 🪙\n"
+            f"💰 مبلغ واریز: {fmt(amount)} میو پوینت\n"
+            f"🪙 موجودی جدیدت: {fmt(new_balance)} میو پوینت")
+    await msg.reply_text(text, entities=_ents(text))
+    return True
+
+
 async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """`ثبت تراکنش` — claim a Meowie deposit by replying to its receipt.
 
@@ -1902,6 +1954,7 @@ def _menu_keyboard() -> InlineKeyboardMarkup:
         [_btn("🪙 شیر یا خط", "game:coin", style="success", emoji="coin"),
          _btn("🏦 بانک", "bank:open", style="primary", emoji="bank")],
         [_btn("👤 پروفایل", "prof:show", style="primary"), _btn("🧾 تاریخچه", "prof:history", style="success")],
+        [_btn("📜 قوانین کازینو", "rules:show", style="primary")],
     ])
 
 
@@ -2123,6 +2176,18 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     # --- leaderboard (banned / maintenance already checked above) ---
     if data.startswith("lb:"):
         await _on_leaderboard_callback(update, context, query, data)
+        return
+
+    if data == "rules:show":
+        # قوانین کازینو in the same panel (Saeed, 2026-12-14
+        # ~22:32 Tehran: «یه بخشم تو پنل اضافی بزار قوانین کازینو
+        # تک به تک ریز قوانین رو بنویس»).
+        await query.answer()
+        await query.edit_message_text(
+            services.RULES_TEXT,
+            reply_markup=InlineKeyboardMarkup(
+                [[_btn("⬅️ برگرد", "prof:back", style="danger")]]),
+            entities=_ents(services.RULES_TEXT))
         return
 
     # --- bank ---
@@ -2773,6 +2838,8 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if msg is None or not msg.text:
         return
     text = msg.text.strip()
+    if await _auto_charge_receipt(update, context):
+        return
     # Admin panel trigger + add-admin reply run BEFORE the
     # player gate: a non-owner admin must be able
     # to open the panel in a private chat too.

@@ -307,6 +307,38 @@ async def credit(telegram_id: int, amount: int, kind: str, table_id: UUID | None
             return new_balance
 
 
+async def find_user_by_payer(payer: dict) -> dict | None:
+    """Casino user matching a receipt's payer fields (telegram_id,
+    username, bank_account, or a UNIQUE first_name), else None.
+    Used for instant auto-charge when the receipt lands."""
+    async with pool().acquire() as conn:
+        if payer.get("telegram_id"):
+            row = await conn.fetchrow(
+                "SELECT * FROM users WHERE telegram_id = $1",
+                int(payer["telegram_id"]))
+            if row:
+                return dict(row)
+        if payer.get("username"):
+            row = await conn.fetchrow(
+                "SELECT * FROM users WHERE lower(username) = lower($1)",
+                payer["username"])
+            if row:
+                return dict(row)
+        if payer.get("account"):
+            row = await conn.fetchrow(
+                "SELECT * FROM users WHERE bank_account = $1",
+                payer["account"])
+            if row:
+                return dict(row)
+        if payer.get("name"):
+            rows = await conn.fetch(
+                "SELECT * FROM users WHERE first_name = $1",
+                payer["name"])
+            if len(rows) == 1:
+                return dict(rows[0])
+    return None
+
+
 async def claim_deposit(telegram_id: int, chat_id: int,
                         receipt_message_id: int, amount: int) -> int | None:
     """Credit a Meowie card-to-card deposit claimed via «ثبت تراکنش».
