@@ -2501,7 +2501,11 @@ async def _refresh_table(context: ContextTypes.DEFAULT_TYPE, table: dict,
         keyboard = _table_keyboard(table)
     elif table["status"] == "playing":
         # No spin button: the spin IS replying to this message with 🎰.
-        keyboard = None
+        # Keep «بستن میز»: creator may still cancel until first throw
+        # (Saeed, 2026-12-14 — filled table said «بازی شروع شده»).
+        keyboard = InlineKeyboardMarkup([[
+            _btn("⛔ بستن میز", f"table:cancel:{table['id']}",
+                 style="danger")]])
     ttext = await services.table_text(table)
     if extra_text:
         # Winner/tie announcement rides in the same panel
@@ -2739,12 +2743,15 @@ async def _on_cancel(update: Update, context: ContextTypes.DEFAULT_TYPE,
     if int(table["creator_id"]) != int(user["telegram_id"]):
         await query.answer("❌ فقط سازنده میز می‌تونه لغوش کنه.", show_alert=True)
         return
-    if table["status"] != "open":
-        await query.answer("❌ بازی شروع شده، دیگه نمی‌شه لغو کرد.", show_alert=True)
+    if table["status"] in ("finished", "expired", "cancelled"):
+        await query.answer("❌ این میز دیگه بسته شده.", show_alert=True)
         return
-    refunded = await db.refund_table_atomic(table_id, "cancelled", ("open",))
+    # 'open', or 'playing' before anyone threw: cancel + refund all.
+    refunded = await db.cancel_table_if_no_throws(table_id)
     if refunded is None:
-        await query.answer("❌ این میز دیگه باز نیست.", show_alert=True)
+        await query.answer(
+            "❌ بازی شروع شده و پرتاب انجام شده، دیگه نمی‌شه لغو کرد.",
+            show_alert=True)
         return
     try:
         await context.bot.edit_message_text(

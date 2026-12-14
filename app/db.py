@@ -793,6 +793,44 @@ async def refund_table_atomic(table_id: str, final_status: str,
             return refunded
 
 
+async def cancel_table_if_no_throws(table_id: str) -> list[int] | None:
+    """Creator cancel (Saeed, 2026-12-14 ~22:18 Tehran: «اما بازی
+    شروع نشده»): a table that filled flips to 'playing' before
+    anyone throws, and cancel then wrongly said «بازی شروع شده».
+    Cancel is allowed while 'open', and while 'playing' as long as
+    NO player has thrown/spun yet. Table + player rows are locked
+    so a throw racing the cancel either lands first (cancel then
+    refuses) or sees the cancelled table. Returns refunded ids,
+    or None when cancel is no longer allowed."""
+    async with pool().acquire() as conn:
+        async with conn.transaction():
+            table = await conn.fetchrow(
+                "SELECT * FROM tables WHERE id = $1 FOR UPDATE",
+                UUID(table_id))
+            if table is None or table["status"] not in ("open", "playing"):
+                return None
+            players = await conn.fetch(
+                "SELECT user_id, rounds FROM table_players"
+                " WHERE table_id = $1 ORDER BY slot FOR UPDATE",
+                UUID(table_id))
+            if any(json.loads(p["rounds"]) for p in players):
+                return None
+            await conn.execute(
+                "UPDATE tables SET status = 'cancelled' WHERE id = $1",
+                UUID(table_id))
+            balances = await _lock_users(
+                conn, [int(p["user_id"]) for p in players])
+            refunded = []
+            for p in players:
+                uid = int(p["user_id"])
+                if uid in balances:
+                    await _credit_locked(
+                        conn, balances, uid, int(table["entry_amount"]),
+                        "refund", UUID(table_id))
+                    refunded.append(uid)
+            return refunded
+
+
 async def refund_table(table_id: str) -> list[int]:
     """Back-compat wrapper: refund an open/playing table as expired."""
     return await refund_table_atomic(
