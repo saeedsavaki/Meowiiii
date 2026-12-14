@@ -1719,7 +1719,15 @@ def _parse_deposit_receipt(panel_text: str) -> int | None:
     Railway BANK_ACCOUNT_NUMBER env differs (2026-12-14 23:06)."""
     return (rules.deposit_receipt_amount(
                 panel_text, settings.bank_account_number)
-            or rules.deposit_receipt_amount(panel_text, "445566778899"))
+            or rules.deposit_receipt_amount(panel_text, "445566778899")
+            # Automatic path (Saeed, 2026-12-15): one short reply to
+            # Meowie's «تراکنش‌های اخیر» panel credits instantly —
+            # no amount typed, no owner approval. Manual
+            # «ثبت تراکنش 8m» stays only as the unreadable fallback.
+            or rules.deposit_transactions_amount(
+                panel_text, settings.bank_account_number)
+            or rules.deposit_transactions_amount(
+                panel_text, "445566778899"))
 
 
 def _receipt_payer_matches(panel_text: str, user: dict) -> bool:
@@ -1941,9 +1949,10 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
                        + (receipt.text or receipt.caption)[:160]
                        .replace("\n", " ") + "…»")
         err = (f"❌ شارژی انجام نشد: {why}.{snippet}\n"
-               "روی خود رسید موفق Meowie (همونی که نوشته «تراکنش "
-               "موفقیت آمیز بود» و مبلغ کارت‌به‌کارت توشه) ریپلای "
-               "بزن و بنویس: ثبت تراکنش\nاگه باز نشد، مبلغ رو هم بنویس: ثبت تراکنش 8m")
+               "روی پنل «تراکنش‌های اخیر» Meowie (یا خود رسید موفق) ریپلای "
+               "بزن و فقط بنویس: ثبت تراکنش — مبلغ رو خودم می‌خونم و "
+               "درجا خودکار شارژ می‌شی، مبلغ ننویس.\n"
+               "اگه باز نشد، مبلغ رو هم بنویس: ثبت تراکنش 8m")
         await msg.reply_text(err, entities=_ents(err))
         return
     if amount < settings.min_entry:

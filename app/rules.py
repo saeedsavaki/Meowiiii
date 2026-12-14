@@ -97,6 +97,47 @@ def deposit_receipt_amount(panel_text: str, bank_account_number: str) -> int | N
     return None
 
 
+def deposit_transactions_amount(panel_text: str,
+                                bank_account_number: str) -> int | None:
+    """Latest intermediary deposit off Meowie's «تراکنش‌های اخیر» panel.
+
+    Saeed, 2026-12-15 ~00:47 Tehran: deposit crediting must be
+    automatic and fast — the manual «ثبت تراکنش 8m» + owner approval
+    annoys players. Bots cannot see each other's messages, so the
+    fastest safe trigger is ONE short reply to this (unedited) panel;
+    the bot reads the amount itself and credits instantly, no amount
+    typed, no approval. The panel must name the intermediary account
+    (or its holder) so a card-to-card to somebody else cannot be
+    claimed as a casino deposit. Interest/balance/fee lines are
+    skipped; the first (latest) card-to-card amount wins.
+    """
+    norm = panel_text.translate(FA_DIGITS).replace("ي", "ی").replace("ك", "ک")
+    squashed = re.sub(r"[\s\u200c]+", "", norm)
+    if "تراکنش‌هایاخیر" not in squashed and "تراکنشهایاخیر" not in squashed:
+        return None
+    digits_only = re.sub(r"\D", "", norm)
+    if bank_account_number not in digits_only and "Mmd mehdi" not in norm:
+        return None
+    lines = norm.splitlines()
+    for i, line in enumerate(lines):
+        if any(k in line for k in ("سود بانکی", "موجودی", "کارمزد")):
+            continue
+        if "کارت به کارت" not in line and "کارت‌به‌کارت" not in line:
+            continue
+        # Amount may ride on the same line or the next one.
+        for cand in (line, lines[i + 1] if i + 1 < len(lines) else ""):
+            if any(k in cand for k in ("سود بانکی", "موجودی", "کارمزد")):
+                continue
+            for m in re.finditer(r"(\d[\d,٬]{4,}\d|\d{5,})", cand):
+                raw = m.group(1).replace(",", "").replace("٬", "")
+                if raw == bank_account_number or len(raw) >= 12:
+                    continue  # account number, not an amount
+                amount = int(raw)
+                if 0 < amount <= 10**18:
+                    return amount
+    return None
+
+
 # Labels a Meowie receipt may use for the payer (source) side. The
 # destination/intermediary side is deliberately NOT in these lists.
 _PAYER_ACCOUNT_LABELS = ("مبدا", "فرستنده", "پرداخت‌کننده", "پرداخت کننده",
