@@ -21,7 +21,6 @@ import uuid
 from datetime import date, datetime
 from pathlib import Path
 
-import asyncpg
 
 from .backup import TABLES
 from .config import settings
@@ -52,6 +51,7 @@ def convert(value, data_type: str):
 
 
 async def restore(path: str | Path) -> dict[str, int]:
+    import asyncpg
     data = load_backup(path)
     conn = await asyncpg.connect(settings.database_url)
     inserted: dict[str, int] = {}
