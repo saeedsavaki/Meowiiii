@@ -1759,15 +1759,13 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
                  == settings.bank_bot_username.lower())):
         amount = _parse_deposit_receipt(receipt.text)
     if amount is None or receipt is None:
-        await msg.reply_text(
-            services.REGISTER_TX_TEXT + "\n\n"
-            "برای شارژ، روی رسید موفق کارت به کارت Meowie "
-            "(همونی که شماره حساب مقصدش حساب واسطه‌ست) ریپلای بزن "
-            "و بنویس: ثبت تراکنش"
-        , entities=_ents(services.REGISTER_TX_TEXT + "\n\n"
-            "برای شارژ، روی رسید موفق کارت به کارت Meowie "
-            "(همونی که شماره حساب مقصدش حساب واسطه‌ست) ریپلای بزن "
-            "و بنویس: ثبت تراکنش"))
+        # Clear immediate error (2026-12-14: the old «درخواست ثبت
+        # شد، در حال بررسی» text on an invalid reply made players
+        # wait for a charge that was never coming).
+        err = ("❌ این پیام رسید موفق کارت‌به‌کارت نیست، شارژی انجام نشد.\n"
+               "روی رسید موفق Meowie (همونی که شماره حساب مقصدش "
+               "حساب واسطه‌ست) ریپلای بزن و بنویس: ثبت تراکنش")
+        await msg.reply_text(err, entities=_ents(err))
         return
     if amount < settings.min_entry:
         await msg.reply_text(
