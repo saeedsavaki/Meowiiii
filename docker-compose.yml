@@ -1,0 +1,54 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: meo
+      POSTGRES_PASSWORD: meo-secret
+      POSTGRES_DB: meo_casino
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U meo -d meo_casino"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  bot:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://meo:meo-secret@postgres:5432/meo_casino
+      REDIS_URL: redis://redis:6379/0
+    volumes:
+      # Bot logs live here so the log guardian can rotate + delete
+      # them (and so they survive a container restart).
+      - botlogs:/app/logs
+      # Daily DB backups (app/backup.py) survive container restarts.
+      - botbackups:/app/backups
+    ports:
+      - "${PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:
+  botlogs:
+  botbackups:
