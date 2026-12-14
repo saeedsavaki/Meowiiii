@@ -3516,6 +3516,65 @@ async def _anti_spam(update, context) -> bool:
 
 # --- generic text router -------------------------------------------------------
 
+async def _forwarded_panel_claim(update: Update,
+                                 context: ContextTypes.DEFAULT_TYPE) -> bool:
+    """Forwarded «تراکنش‌های اخیر» panel = automatic deposit.
+
+    Meowie edits its panel in place and Telegram hands this bot the
+    pre-edit text on replies, so reply-claims cannot read the real
+    transfer (Saeed, 2026-12-15). A FORWARDED panel carries the
+    full current text. The forwarder is credited when the panel's
+    source account matches their registered bank account; the
+    tx_key guard stops the same transfer crediting twice.
+    """
+    msg = update.effective_message
+    if msg is None or not msg.text or msg.from_user is None \
+            or msg.from_user.is_bot:
+        return False
+    if getattr(msg, "forward_origin", None) is None and \
+            getattr(msg, "forward_from", None) is None and \
+            getattr(msg, "forward_from_chat", None) is None:
+        return False
+    entries = (rules.deposit_transactions_entries(
+                   msg.text, settings.bank_account_number)
+               or rules.deposit_transactions_entries(
+                   msg.text, "445566778899"))
+    if not entries:
+        return False
+    entry = entries[0]
+    amount = entry["amount"]
+    if amount < settings.min_entry or not entry["occurred_at"]:
+        return False
+    user = await _ensure_user(update)
+    if user is None:
+        return False
+    source = entry.get("source_account")
+    if source and user.get("bank_account") and \
+            str(user["bank_account"]) != source:
+        err = "❌ این پنل مال حساب ثبت‌شده تو نیست."
+        await msg.reply_text(err, entities=_ents(err))
+        return True
+    if source and not user.get("bank_account"):
+        err = ("❌ اول حسابت رو ثبت کن: روی پنل «بانک میویی» ریپلای "
+               "بزن و بنویس: ثبت حساب — بعد پنل تراکنش‌ها رو فوروارد کن.")
+        await msg.reply_text(err, entities=_ents(err))
+        return True
+    key, limit = _deposit_tx_identity(msg.text, amount,
+                                      int(user["telegram_id"]))
+    new_balance = await db.claim_deposit(
+        int(user["telegram_id"]), msg.chat_id, msg.message_id, amount,
+        tx_key=key, tx_limit=limit)
+    if new_balance is None:
+        err = "⚠️ این تراکنش قبلاً ثبت و شارژ شده."
+        await msg.reply_text(err, entities=_ents(err))
+        return True
+    ok = ("✅ واریزت خودکار ثبت و شارژ شد 🪙\n"
+          f"💰 مبلغ واریز: {fmt(amount)} میو پوینت\n"
+          f"🪙 موجودی جدیدت: {fmt(new_balance)} میو پوینت")
+    await msg.reply_text(ok, entities=_ents(ok))
+    return True
+
+
 async def _adjust_balance_cmd(update: Update,
                               context: ContextTypes.DEFAULT_TYPE) -> bool:
     """Owner-only «اصلاح موجودی -6m» / «اصلاح موجودی +5m».
@@ -3563,6 +3622,8 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if msg is None or not msg.text:
         return
     text = msg.text.strip()
+    if await _forwarded_panel_claim(update, context):
+        return
     if await _adjust_balance_cmd(update, context):
         return
     if await _auto_charge_receipt(update, context):
