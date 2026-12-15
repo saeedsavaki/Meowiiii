@@ -241,6 +241,23 @@ def premium_entities(text: str) -> list[MessageEntity]:
     for idx, ch in enumerate(text):
         utf16_offsets[idx + 1] = utf16_offsets[idx] + _utf16_len(ch)
     while i < len(text):
+        # BAR slot symbol: Saeed's premium B/A/R letters attach to
+        # the three letters of the literal "BAR" (word-bounded, so
+        # usernames/other words containing BAR stay untouched).
+        if (text.startswith("BAR", i)
+                and (i == 0 or not text[i - 1].isalnum())
+                and (i + 3 >= len(text) or not text[i + 3].isalnum())):
+            for j, concept in enumerate(("bar_b", "bar_a", "bar_r")):
+                emoji_id = premium_emoji_id(concept)
+                if emoji_id is not None:
+                    entities.append(MessageEntity(
+                        type="custom_emoji",
+                        offset=utf16_offsets[i + j],
+                        length=1,
+                        custom_emoji_id=emoji_id,
+                    ))
+            i += 3
+            continue
         for emoji, concept in _MAP:
             if text.startswith(emoji, i):
                 emoji_id = premium_emoji_id(concept)

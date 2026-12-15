@@ -87,6 +87,12 @@ class PremiumEntities(unittest.TestCase):
         ents = premium_entities("7️⃣")
         self.assertEqual([e.custom_emoji_id for e in ents],
                          ["5884468176091094657"])
+        # Saeed then sent premium B/A/R letters for BAR.
+        ents = premium_entities("امتیاز: 1 | BAR BAR BAR")
+        self.assertEqual([e.custom_emoji_id for e in ents],
+                         ["5294446571356697709", "5293991227513914037",
+                          "5328162635860948105"] * 3)
+        self.assertEqual(premium_entities("BARCODE"), [])
 
     def test_concept_for_button_label(self):
         self.assertEqual(concept_for_text("🏆 برترین‌ها"), "trophy")
