@@ -736,7 +736,7 @@ async def _show_welcome_settings(query) -> None:
             "━━━━━━━━━━━━━━\n"
             f"{shown}\n"
             "━━━━━━━━━━━━━━\n"
-            "▸ {name} توی متن با اسم عضو جدید جایگزین می‌شه.")
+            "▶️ {name} توی متن با اسم عضو جدید جایگزین می‌شه.")
     keyboard = InlineKeyboardMarkup([
         [_btn("✏️ تنظیم متن خوش‌آمد", "admin:welcome:set", style="success")],
         [_btn("🗑️ خاموش کردن خوش‌آمد", "admin:welcome:off", style="danger")],
@@ -1493,7 +1493,7 @@ async def _create_ticket(update: Update, context: ContextTypes.DEFAULT_TYPE,
         "ادمین بررسی می‌کنه و جوابش همین‌جا برات میاد."))
     name = user.get("first_name") or user.get("username") or user["telegram_id"]
     note = (f"تیکت پشتیبانی جدید #{ticket_id}\n👤 {name} ({user['telegram_id']})\n"
-            f"{message}\n\nبرای جواب: پنل مدیریت ← تیکت‌های پشتیبانی")
+            f"{message}\n\nبرای جواب: پنل مدیریت ⬅️ تیکت‌های پشتیبانی")
     targets = {settings.owner_id} | {int(a["telegram_id"]) for a in await db.list_admins()}
     for uid in targets:
         try:
@@ -2258,10 +2258,10 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     if not _receipt_payer_matches(receipt.text or "", user):
         await msg.reply_text(
             "❌ این رسید به اسم/حساب تو نیست؛ فقط پرداخت‌کننده می‌تونه "
-            "ثبتش کنه. اگه شماره حسابت رو ثبت نکردی، اول از «بانک» ← "
+            "ثبتش کنه. اگه شماره حسابت رو ثبت نکردی، اول از «بانک» ⬅️ "
             "«حساب من» ثبتش کن.", entities=_ents(
             "❌ این رسید به اسم/حساب تو نیست؛ فقط پرداخت‌کننده می‌تونه "
-            "ثبتش کنه. اگه شماره حسابت رو ثبت نکردی، اول از «بانک» ← "
+            "ثبتش کنه. اگه شماره حسابت رو ثبت نکردی، اول از «بانک» ⬅️ "
             "«حساب من» ثبتش کن."))
         return
     new_balance = await db.claim_deposit(
@@ -2441,7 +2441,7 @@ def _menu_keyboard() -> InlineKeyboardMarkup:
          _btn("🔒 میز خصوصی", "private:open", style="primary")],
         [_btn("🏦 بانک", "bank:open", style="primary", emoji="bank"), _btn("🧾 تاریخچه", "prof:history", style="success")],
         [_btn("👤 پروفایل", "prof:show", style="success"),
-         _btn("📜 قوانین کازینو", "rules:show", style="primary")],
+         _btn("✍️ قوانین کازینو", "rules:show", style="primary")],
     ])
 
 

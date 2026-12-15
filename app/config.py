@@ -186,7 +186,7 @@ class Settings:
     emoji_wheel: str = os.getenv("EMOJI_WHEEL", "5875360259853263196")
     # (emoji_diamond removed 2026-12-14: coin replaced diamond everywhere.)
     emoji_fire: str = os.getenv("EMOJI_FIRE", "5424972470023104089")
-    emoji_crown: str = os.getenv("EMOJI_CROWN", "5433758796289685818")
+    emoji_crown: str = os.getenv("EMOJI_CROWN", "5837050654811496370")
     emoji_money: str = os.getenv("EMOJI_MONEY", "5224257782013769471")
     emoji_swords: str = os.getenv("EMOJI_SWORDS", "5960625586995994541")
     # Coin 🪙 everywhere (buttons + texts, replacing the diamond).
@@ -294,6 +294,15 @@ class Settings:
     emoji_envelope: str = os.getenv("EMOJI_ENVELOPE", "5253742260054409879")
     emoji_chart: str = os.getenv("EMOJI_CHART", "6044084382174552276")
     emoji_prohibition: str = os.getenv("EMOJI_PROHIBITION", "5309915312685070670")
+    # Saeed 2026-12-15 evening sent the exact premium picks for
+    # the last plain symbols: ✍️ rules (replaces 📜), ▶️ bullet
+    # (replaces ▸), ⬅️ guide arrow (replaces ←; back buttons keep
+    # his 🔙), and a new 👑 crown pick. His 🔙/⛔️/❌ already
+    # matched emoji_back/emoji_no_entry/emoji_cross above; refund
+    # labels now use 🔙 instead of ↩️.
+    emoji_rules: str = os.getenv("EMOJI_RULES", "5911198059676574025")
+    emoji_bullet: str = os.getenv("EMOJI_BULLET", "5893483071927230428")
+    emoji_arrow: str = os.getenv("EMOJI_ARROW", "5845874566336880660")
 
 
 def premium_emoji_id(name: str) -> str | None:

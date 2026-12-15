@@ -10,7 +10,7 @@ DB = (APP / "db.py").read_text()
 
 class RulesPanel(unittest.TestCase):
     def test_button_and_callback(self):
-        self.assertIn('"📜 قوانین کازینو", "rules:show"', HANDLERS)
+        self.assertIn('"✍️ قوانین کازینو", "rules:show"', HANDLERS)
         self.assertIn('if data == "rules:show":', HANDLERS)
         self.assertIn("services.RULES_TEXT", HANDLERS)
 

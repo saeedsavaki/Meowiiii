@@ -36,7 +36,7 @@ _MAP: tuple[tuple[str, str], ...] = (
     ("⚖️", "scales"),
     ("✏️", "pencil"),
     ("✉️", "envelope"),
-    ("⬅️", "back"),
+    ("⬅️", "arrow"),
     ("⚠️", "warning"),
     ("‼️", "double_exclaim"),
     ("❗️", "exclaim"),
@@ -83,7 +83,7 @@ _MAP: tuple[tuple[str, str], ...] = (
     ("📤", "outbox"),
     ("📥", "inbox"),
     ("❓", "question"),
-    ("⬅", "back"),
+    ("⬅", "arrow"),
     # Added 2026-12-14 evening with the config ids (Saeed: the
     # non-premium emojis in the bank-panel screenshot).
     ("🎲", "dice"),
@@ -120,6 +120,12 @@ _MAP: tuple[tuple[str, str], ...] = (
     ("✉", "envelope"),
     ("📊", "chart"),
     ("🚫", "prohibition"),
+    # Saeed 2026-12-15 evening: last plain symbols wired with his
+    # exact picks (✍️ rules, ▶️ bullet; ⬅️ guide arrow above).
+    ("✍️", "rules"),
+    ("▶️", "bullet"),
+    ("✍", "rules"),
+    ("▶", "bullet"),
 )
 
 
@@ -152,14 +158,16 @@ def concept_for_button(text: str, callback_data: str = "") -> str | None:
     from the label/callback instead. The label text itself is left
     untouched: the premium icon renders before it.
     """
-    concept = concept_for_text(text or "")
-    if concept:
-        return concept
     label = text or ""
     cb = callback_data or ""
+    # Back buttons keep Saeed's 🔙 even though their label starts
+    # with ⬅️ (which now maps to the guide-arrow premium in texts).
     if (cb.endswith(":back") or cb.endswith("_back")
             or "بازگشت" in label or "برگرد" in label):
         return "back"
+    concept = concept_for_text(text or "")
+    if concept:
+        return concept
     if "تیکت" in label or cb.endswith(":ticket") or cb.endswith(":tickets"):
         return "ticket"
     if cb == "admin:bans" or "مسدودها" in label:
