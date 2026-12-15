@@ -56,6 +56,27 @@ class PremiumEntities(unittest.TestCase):
         txt = "🎲🎳🏀🎯💀😸⚡🎮🐱📎📦‼️"
         self.assertEqual(len(premium_entities(txt)), 12)
 
+    def test_saeed_sent_premium_picks_2026_12_15(self):
+        # Saeed sent these exact premium emojis in a copy of the
+        # remaining-plain list: wave/pray/lock/envelope/chart/
+        # prohibition are new, cross is his replacement pick, and
+        # check/cat already matched his ids.
+        txt = "👋🙏🔒✉️📊🚫❌✅🐱"
+        ents = premium_entities(txt)
+        self.assertEqual([e.custom_emoji_id for e in ents], [
+            "5359595813578224654", "5981152945100562822",
+            "5818736497649524154", "5253742260054409879",
+            "6044084382174552276", "5309915312685070670",
+            "5857415006022278161", "5830144944399981619",
+            "5818862056723455339"])
+        self.assertEqual(concept_for_text("🔒 میز خصوصی"), "lock")
+        self.assertEqual(concept_for_text("👋 متن خوش‌آمد"), "wave")
+        self.assertEqual(strip_leading_premium_emoji("🔒 میز خصوصی"),
+                         "میز خصوصی")
+        handlers = (APP / "handlers.py").read_text()
+        self.assertIn("✉️ درخواست ثبت واریزت برای ادمین فرستاده شد",
+                      handlers)
+
     def test_concept_for_button_label(self):
         self.assertEqual(concept_for_text("🏆 برترین‌ها"), "trophy")
         self.assertIsNone(concept_for_text("کپی شماره حساب واسطه"))

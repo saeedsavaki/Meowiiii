@@ -2214,7 +2214,7 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
                     reply_markup=kb, entities=_ents(note))
             except Exception:
                 pass
-            ok = ("📨 درخواست ثبت واریزت برای ادمین فرستاده شد؛ "
+            ok = ("✉️ درخواست ثبت واریزت برای ادمین فرستاده شد؛ "
                   "بعد تایید شارژ می‌شی.")
             await msg.reply_text(ok, entities=_ents(ok))
             return

@@ -35,6 +35,7 @@ _MAP: tuple[tuple[str, str], ...] = (
     ("⛔️", "no_entry"),
     ("⚖️", "scales"),
     ("✏️", "pencil"),
+    ("✉️", "envelope"),
     ("⬅️", "back"),
     ("⚠️", "warning"),
     ("‼️", "double_exclaim"),
@@ -109,6 +110,16 @@ _MAP: tuple[tuple[str, str], ...] = (
     ("🗂", "folder"),
     ("🪪", "id_card"),
     ("🔙", "back"),
+    # Saeed 2026-12-15: exact premium picks he sent for the last
+    # plain list (welcome wave/pray, private-table lock, deposit
+    # envelope, daily-report chart, anti-spam prohibition).
+    ("👋", "wave"),
+    ("🙏", "pray"),
+    ("🔒", "lock"),
+    ("📨", "envelope"),
+    ("✉", "envelope"),
+    ("📊", "chart"),
+    ("🚫", "prohibition"),
 )
 
 

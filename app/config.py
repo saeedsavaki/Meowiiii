@@ -200,7 +200,7 @@ class Settings:
     # Diamond is no longer used in texts/buttons — coin replaces it
     # everywhere (Saeed 2026-12-14: «به جای الماس سکه بزار»).
     emoji_check: str = os.getenv("EMOJI_CHECK", "5830144944399981619")
-    emoji_cross: str = os.getenv("EMOJI_CROSS", "5819154526816444042")
+    emoji_cross: str = os.getenv("EMOJI_CROSS", "5857415006022278161")
     emoji_trophy: str = os.getenv("EMOJI_TROPHY", "5873162413418750112")
     emoji_bank: str = os.getenv("EMOJI_BANK", "5886285995229323603")
     emoji_user: str = os.getenv("EMOJI_USER", "5843973755545590553")
@@ -278,6 +278,22 @@ class Settings:
     emoji_ticket: str = os.getenv("EMOJI_TICKET", "5902293707708701317")
     emoji_folder: str = os.getenv("EMOJI_FOLDER", "5765170391383286478")
     emoji_id_card: str = os.getenv("EMOJI_ID_CARD", "5843911663203392756")
+    # Saeed 2026-12-15 ~14:56 Tehran sent these exact premium
+    # emojis in a copy of the remaining-plain list («استیکر هایی که
+    # تو متن گزاشتم پریمیوم هستن همینا اوکی بشن»): wave, pray,
+    # lock, envelope, chart and prohibition are new; his check
+    # (5830144944399981619) and cat (5818862056723455339) already
+    # matched emoji_check/emoji_cat above, and his cross
+    # 5857415006022278161 replaced the earlier emoji_cross pick.
+    # He sent two different pray variants (5382319231410904354 in
+    # the welcome quote, 5981152945100562822 in the list); the
+    # list one is wired here.
+    emoji_wave: str = os.getenv("EMOJI_WAVE", "5359595813578224654")
+    emoji_pray: str = os.getenv("EMOJI_PRAY", "5981152945100562822")
+    emoji_lock: str = os.getenv("EMOJI_LOCK", "5818736497649524154")
+    emoji_envelope: str = os.getenv("EMOJI_ENVELOPE", "5253742260054409879")
+    emoji_chart: str = os.getenv("EMOJI_CHART", "6044084382174552276")
+    emoji_prohibition: str = os.getenv("EMOJI_PROHIBITION", "5309915312685070670")
 
 
 def premium_emoji_id(name: str) -> str | None:
