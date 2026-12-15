@@ -552,15 +552,15 @@ async def _admin_bcast_reply(update: Update, context: ContextTypes.DEFAULT_TYPE)
     ])
     await msg.reply_text(
         "📣 پیش‌نمایش پیام همگانی\n"
-        "━━━━━━━━━━━━━━\n"
+        "➖➖➖➖➖➖➖➖➖➖\n"
         f"{text}\n"
-        "━━━━━━━━━━━━━━\n"
+        "➖➖➖➖➖➖➖➖➖➖\n"
         "مطمئنی؟ بعد از ارسال دیگه نمی‌شه پسش گرفت.",
         reply_markup=keyboard,
     entities=_ents("📣 پیش‌نمایش پیام همگانی\n"
-        "━━━━━━━━━━━━━━\n"
+        "➖➖➖➖➖➖➖➖➖➖\n"
         f"{text}\n"
-        "━━━━━━━━━━━━━━\n"
+        "➖➖➖➖➖➖➖➖➖➖\n"
         "مطمئنی؟ بعد از ارسال دیگه نمی‌شه پسش گرفت."))
     return True
 
@@ -618,8 +618,8 @@ async def _admin_ticket_reply(update: Update, context: ContextTypes.DEFAULT_TYPE
         await context.bot.send_message(
             chat_id=int(ticket["user_id"]),
             text=f"جواب تیکت پشتیبانی #{ticket['id']} 🪙\n"
-                 "━━━━━━━━━━━━━━\n" + msg.text.strip(), entities=_ents(f"جواب تیکت پشتیبانی #{ticket['id']} 🪙\n"
-                 "━━━━━━━━━━━━━━\n" + msg.text.strip()))
+                 "➖➖➖➖➖➖➖➖➖➖\n" + msg.text.strip(), entities=_ents(f"جواب تیکت پشتیبانی #{ticket['id']} 🪙\n"
+                 "➖➖➖➖➖➖➖➖➖➖\n" + msg.text.strip()))
     except Exception:
         pass
     await msg.reply_text(f"✅ جواب تیکت #{ticket['id']} برای کاربر فرستاده شد.", entities=_ents(f"✅ جواب تیکت #{ticket['id']} برای کاربر فرستاده شد."))
@@ -733,9 +733,9 @@ async def _show_welcome_settings(query) -> None:
     shown = DEFAULT_WELCOME_TEXT if current is None else (
         current or "— خاموشه، خوش‌آمدی فرستاده نمی‌شه —")
     text = ("👋 متن خوش‌آمد عضو جدید\n"
-            "━━━━━━━━━━━━━━\n"
+            "➖➖➖➖➖➖➖➖➖➖\n"
             f"{shown}\n"
-            "━━━━━━━━━━━━━━\n"
+            "➖➖➖➖➖➖➖➖➖➖\n"
             "▶️ {name} توی متن با اسم عضو جدید جایگزین می‌شه.")
     keyboard = InlineKeyboardMarkup([
         [_btn("✏️ تنظیم متن خوش‌آمد", "admin:welcome:set", style="success")],
@@ -1118,7 +1118,7 @@ async def _on_admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE,
                 await asyncio.sleep(0.1)
         report = (
             "📣 پیام همگانی ارسال شد\n"
-            "━━━━━━━━━━━━━━\n"
+            "➖➖➖➖➖➖➖➖➖➖\n"
             f"✅ رسیده: {sent}\n"
             f"❌ نرسیده: {failed}\n"
             f"مسدود (رد شد): {skipped}"
@@ -1231,7 +1231,7 @@ async def _on_admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE,
             settings.log_dir, settings.log_retention_days, settings.log_max_total_mb)
         text = (
             "🗑️ پاک‌کردن لاگ‌ها\n"
-            "━━━━━━━━━━━━━━\n"
+            "➖➖➖➖➖➖➖➖➖➖\n"
             f"🗑️ فایل‌های حذف‌شده: {report['removed']}\n"
             f"📦 فضای آزادشده: {logguard.format_bytes(report['freed_bytes'])}\n"
             f"🗂 باقی‌مانده: {report['files_left']} فایل، "
@@ -1422,7 +1422,7 @@ def _amount_button_rows(callback_for) -> list[list[InlineKeyboardButton]]:
 def _mini_game_text(game: str, coin_side: str | None = None) -> str:
     _cmd, _example, howto = MINI_GAMES[game]
     side_line = f"\nانتخاب تو: {coin_side}" if coin_side else ""
-    return (f"{services.game_label(game)} 🪙\n━━━━━━━━━━━━━━\n"
+    return (f"{services.game_label(game)} 🪙\n➖➖➖➖➖➖➖➖➖➖\n"
             f"مبلغ شرط رو با دکمه‌ها انتخاب کن 👇{side_line}\n"
             f"حداقل مبلغ شرط: {fmt(settings.min_entry)} میوپوینت\n"
             f"{howto}")
@@ -1511,8 +1511,8 @@ async def ticket_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE,
         await _create_ticket(update, context, user, inline_text.strip())
         return
     msg = await update.message.reply_text(
-        "تیکت پشتیبانی 🪙\n━━━━━━━━━━━━━━\n"
-        "مشکلت رو در جواب همین پیام بنویس و بفرست؛ ادمین جواب می‌ده.", entities=_ents("تیکت پشتیبانی 🪙\n━━━━━━━━━━━━━━\n"
+        "تیکت پشتیبانی 🪙\n➖➖➖➖➖➖➖➖➖➖\n"
+        "مشکلت رو در جواب همین پیام بنویس و بفرست؛ ادمین جواب می‌ده.", entities=_ents("تیکت پشتیبانی 🪙\n➖➖➖➖➖➖➖➖➖➖\n"
         "مشکلت رو در جواب همین پیام بنویس و بفرست؛ ادمین جواب می‌ده."))
     chat_id = update.effective_chat.id
     await rds.get_redis().set(
@@ -2810,7 +2810,7 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
                 reply_markup=InlineKeyboardMarkup(
                     [[_btn("⬅️ برگرد", "prof:show", style="danger")]]))
         elif data == "prof:ticket":
-            text = ("تیکت پشتیبانی 🪙\n━━━━━━━━━━━━━━\n"
+            text = ("تیکت پشتیبانی 🪙\n➖➖➖➖➖➖➖➖➖➖\n"
                     "مشکلت رو در جواب همین پیام بنویس و بفرست؛ ادمین جواب می‌ده.")
             await query.edit_message_text(
                 text, entities=_ents(text),
@@ -2842,7 +2842,7 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
                 text = _mini_game_text(game)
                 if game == "coin":
                     text = (f"{services.game_label(game)} 🪙\n"
-                            "━━━━━━━━━━━━━━\n"
+                            "➖➖➖➖➖➖➖➖➖➖\n"
                             "اول شیر یا خط رو انتخاب کن 👇\n"
                             f"{MINI_GAMES[game][2]}")
                 await query.edit_message_text(
@@ -2867,7 +2867,7 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
                                 "panel_message_id": panel_id}),
                     ex=settings.table_ttl_seconds)
                 text = (f"{services.game_label(game)} 🪙\n"
-                        "━━━━━━━━━━━━━━\n"
+                        "➖➖➖➖➖➖➖➖➖➖\n"
                         "مبلغ شرط رو در جواب همین پنل بفرست 👇\n"
                         "مثلاً 5000000 یا 10م یا 10m\n"
                         f"حداقل مبلغ شرط: {fmt(settings.min_entry)} "
@@ -3079,7 +3079,7 @@ async def _refresh_table(context: ContextTypes.DEFAULT_TYPE, table: dict,
     if extra_text:
         # Winner/tie announcement rides in the same panel
         # (Saeed 2026-12-14), under the final table state.
-        ttext = f"{ttext}\n━━━━━━━━━━━━━━\n{extra_text}"
+        ttext = f"{ttext}\n➖➖➖➖➖➖➖➖➖➖\n{extra_text}"
     await _edit_panel(context, table["chat_id"],
                       int(table["table_message_id"]), ttext, keyboard)
 

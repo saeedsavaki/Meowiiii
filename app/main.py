@@ -164,7 +164,7 @@ async def daily_report_job(context) -> None:
     try:
         r = await db.daily_report()
         text = ("📊 گزارش روزانه کازینو میویی\n"
-                "━━━━━━━━━━━━━━\n"
+                "➖➖➖➖➖➖➖➖➖➖\n"
                 f"💰 واریز: {fmt(r['deposits'])} ({r['deposit_count']} بار)\n"
                 f"💸 برداشت: {fmt(r['withdrawn'])} ({r['withdraw_count']} بار)\n"
                 f"🎰 مجموع شرط‌ها: {fmt(r['wagered'])} روی {r['tables']} میز\n"

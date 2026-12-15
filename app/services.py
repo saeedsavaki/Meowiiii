@@ -24,7 +24,7 @@ comment there for the substitutes (♠️ has since been replaced by
 and app/premium.py for the message-text entities.
 The current theme (from 2026-12-11 ~18:35, Saeed: «ظاهر رو خفن تر کن» after the first
 dark-casino pass) is BLACK & GOLD VIP: 🪙 + 👑 + 💰 + ⚡, sharp
-short lines, ━━━ dividers, no pastel, no cute cat / sparkle /
+short lines, premium ➖ dividers, no pastel, no cute cat / sparkle /
 diamond / fire spam, no «چرخ میو» / «میو کازینو» baby wording —
 the game is now «چرخ شانس» in «MEOWIE CASINO».
 
@@ -45,7 +45,7 @@ from .wheel import ROUNDS_PER_PLAYER, decide_winner, score_line, spin_result
 
 MENU_TEXT = (
     "🎰 چرخ شانس\n"
-    "━━━━━━━━━━━━━━\n"
+    "➖➖➖➖➖➖➖➖➖➖\n"
     "▶️ دوئل | ۲ تا ۳ نفر\n"
     "▶️ تیمی | ۲ به ۲\n"
     "🎲 تاس\n"
@@ -53,41 +53,41 @@ MENU_TEXT = (
     "🏀 بسکتبال\n"
     "🎯 دارت\n"
     "🪙 شیر یا خط\n"
-    "━━━━━━━━━━━━━━"
+    "➖➖➖➖➖➖➖➖➖➖"
 )
 
 RULES_TEXT = (
     "✍️ قوانین کازینو میویی\n"
-    "━━━━━━━━━━━━━━\n"
+    "➖➖➖➖➖➖➖➖➖➖\n"
     "🎰 شروع میز\n"
     "▶️ با نوشتن «قمار» یا «کازینو» پنل باز می‌شه.\n"
     "▶️ حداقل مبلغ شرط 5,000,000 میوپوینته؛ سقف نداره، فقط به اندازه موجودیت.\n"
     "▶️ مبلغ شرط موقع ساخت میز و نشستن سر میز از حسابت کم می‌شه.\n"
     "▶️ میز 300 ثانیه اعتبار داره؛ اگه پر نشه یا کسی بازی نکنه، ورودی همه برمی‌گرده.\n"
     "▶️ سازنده تا قبل از اولین پرتاب می‌تونه میز رو ببنده و ورودی همه برگرده؛ بعد از پرتاب لغو نمی‌شه.\n"
-    "━━━━━━━━━━━━━━\n"
+    "➖➖➖➖➖➖➖➖➖➖\n"
     "🏆 برد و جایزه\n"
     "▶️ امتیاز بالاتر برنده‌ست.\n"
     "▶️ از کل جایزه 10٪ کمیسیون کم می‌شه و 90٪ به برنده می‌رسه.\n"
     "▶️ مساوی بشه، مبلغ شرط همه برمی‌گرده و پرتاب دوباره نداریم.\n"
     "▶️ هر بازیکن فقط یک پرتاب داره؛ پرتاب دوم حساب نمی‌شه.\n"
-    "━━━━━━━━━━━━━━\n"
+    "➖➖➖➖➖➖➖➖➖➖\n"
     "🎲 بازی‌ها\n"
     "▶️ چرخ شانس: دوئل، سه‌نفره و تیمی ۲ به ۲؛ با ریپلای 🎰 روی پنل میز.\n"
     "▶️ تاس، بولینگ، بسکتبال و دارت: دو نفره؛ با ریپلای ایموجی همون بازی روی پنل میز.\n"
     "▶️ شیر یا خط: دو نفره؛ سازنده شیر یا خط رو انتخاب می‌کنه و سکه خودکار می‌چرخه.\n"
-    "━━━━━━━━━━━━━━\n"
+    "➖➖➖➖➖➖➖➖➖➖\n"
     "🏦 بانک\n"
     "▶️ حداقل واریز و برداشت 5,000,000 میوپوینته؛ کمتر از مبلغ واریز نکنید.\n"
     "▶️ واریز: بانک میویی ⬅️ کارت به کارت میویی ⬅️ مبلغ و حساب واسطه ⬅️ تایید. بعد دوباره «بانک میویی» ⬅️ «تراکنش های اخیر» و پنلش رو توی گروه فوروارد کن تا درجا شارژ بشی.\n"
     "▶️ هر رسید فقط یک بار شارژ می‌شه و فقط پرداخت‌کننده می‌تونه ثبتش کنه.\n"
     "▶️ برداشت موقع ثبت از حسابت کم می‌شه، کارمزدش 200,000 میوپوینته و بعد از بررسی ادمین پرداخت می‌شه؛ رد بشه مبلغ برمی‌گرده.\n"
-    "━━━━━━━━━━━━━━\n"
+    "➖➖➖➖➖➖➖➖➖➖\n"
     "💸 انتقال\n"
     "▶️ روی پیام گیرنده ریپلای بزن و بنویس: انتقال میو پوینت 10م\n"
     "▶️ حداقل انتقال 1 میوپوینته و سقف نداره.\n"
     "▶️ کارمزد انتقال 10٪ روی مبلغه و از فرستنده کم می‌شه؛ گیرنده مبلغ کامل رو می‌گیره.\n"
-    "━━━━━━━━━━━━━━\n"
+    "➖➖➖➖➖➖➖➖➖➖\n"
     "🔒 قوانین گروه\n"
     "▶️ شارژ فقط با فوروارد پنل «تراکنش های اخیر» بانک میویی انجام می‌شه؛ مبلغ تایپی به‌تنهایی شارژ نمی‌کنه و شارژ جعلی = بن.\n"
     "▶️ نتیجه بازی رو خود تلگرام تعیین می‌کنه؛ بات فقط امتیاز رو می‌خونه.\n"
@@ -134,21 +134,21 @@ def profile_text(st: dict) -> str:
         for g, (played, wins) in sorted(per_game.items()) if played)
     return (
         f"👤 پروفایل {name} 🪙\n"
-        "━━━━━━━━━━━━━━\n"
+        "➖➖➖➖➖➖➖➖➖➖\n"
         f"💰 موجودی: {fmt(int(st['balance']))} میوپوینت\n"
         f"🏆 رتبه موجودی: #{st['rank']}\n"
         f"🏦 حساب بانکی: {'✅ ثبت شده' if st.get('bank_account') else '❌ ثبت نشده'}\n"
-        "━━━━━━━━━━━━━━\n"
+        "➖➖➖➖➖➖➖➖➖➖\n"
         f"🎮 بازی‌ها: {st['played']} (تمام‌شده: {st['finished']})\n"
         f"👑 برد: {st['wins']} | 💀 باخت: {st['losses']} | نرخ برد: {win_rate}٪\n"
         f"💸 مجموع شرط‌ها: {fmt(st['wagered'])} میوپوینت\n"
         f"💰 مجموع بردها: {fmt(st['won'])} میوپوینت\n"
         f"🔥 بزرگ‌ترین برد: {fmt(st['biggest_win'])} میوپوینت\n"
-        "━━━━━━━━━━━━━━\n"
+        "➖➖➖➖➖➖➖➖➖➖\n"
         f"💰 واریز بانک: {fmt(st['deposits'])} ({st['deposit_count']} بار)\n"
         f"💸 برداشت: {fmt(st['withdrawn'])} ({st['withdraw_count']} بار)\n"
         f"📤 انتقال داده: {fmt(st['sent'])} | 📥 انتقال گرفته: {fmt(st['received'])}"
-        + (f"\n━━━━━━━━━━━━━━\n🎲 آمار هر بازی:{game_lines}"
+        + (f"\n➖➖➖➖➖➖➖➖➖➖\n🎲 آمار هر بازی:{game_lines}"
            if game_lines else "")
     )
 
@@ -156,8 +156,8 @@ def profile_text(st: dict) -> str:
 def history_text(rows: list[dict], bank_only: bool = False) -> str:
     title = "🏦 تاریخچه واریز و برداشت بانک" if bank_only else "🧾 تاریخچه حساب"
     if not rows:
-        return f"{title} 🪙\n━━━━━━━━━━━━━━\nهنوز تراکنشی نداری."
-    lines = [f"{title} 🪙", "━━━━━━━━━━━━━━"]
+        return f"{title} 🪙\n➖➖➖➖➖➖➖➖➖➖\nهنوز تراکنشی نداری."
+    lines = [f"{title} 🪙", "➖➖➖➖➖➖➖➖➖➖"]
     for r in rows:
         label = TX_LABELS.get(r["kind"], r["kind"])
         amount = int(r["amount"])
@@ -177,8 +177,8 @@ def history_text(rows: list[dict], bank_only: bool = False) -> str:
 
 def tickets_text(rows: list[dict]) -> str:
     if not rows:
-        return "تیکت‌های پشتیبانی 🪙\n━━━━━━━━━━━━━━\nتیکت باز نداری. ✅"
-    lines = ["تیکت‌های باز پشتیبانی 🪙", "━━━━━━━━━━━━━━"]
+        return "تیکت‌های پشتیبانی 🪙\n➖➖➖➖➖➖➖➖➖➖\nتیکت باز نداری. ✅"
+    lines = ["تیکت‌های باز پشتیبانی 🪙", "➖➖➖➖➖➖➖➖➖➖"]
     for r in rows:
         name = r.get("first_name") or r.get("username") or str(r["user_id"])
         lines.append(f"#{r['id']} 👤 {name} ({r['user_id']})\n{r['message']}")
@@ -200,7 +200,7 @@ def deposit_guide_text() -> str:
     «تراکنش های اخیر» panel and reply «ثبت تراکنش» to that."""
     return (
         "🪙 خزانه | شارژ میو پوینت 👑\n"
-        "━━━━━━━━━━━━━━\n\n"
+        "➖➖➖➖➖➖➖➖➖➖\n\n"
         f"💳 شماره حساب واسطه: {settings.bank_account_number}\n"
         "👤 به نام: Mmd mehdi\n"
         "💰 حداقل واریز 5,000,000 میو پوینته؛ کمتر از مبلغ واریز نکنید.\n\n"
@@ -262,7 +262,7 @@ def transfer_usage_text() -> str:
     """Shown when «انتقال میو پوینت ...» is not a reply to anyone."""
     return (
         "💸 انتقال میو پوینت 🪙\n"
-        "━━━━━━━━━━━━━━\n"
+        "➖➖➖➖➖➖➖➖➖➖\n"
         "روی پیام گیرنده ریپلای بزن و بنویس:\n"
         "انتقال میو پوینت 10م\n"
         f"▶️ حداقل انتقال: {fmt(settings.transfer_min)} میوپوینت\n"
@@ -278,12 +278,12 @@ def transfer_done_text(recipient_name: str, amount: int, fee: int,
     the new sender balance too)."""
     return (
         "💸 انتقال انجام شد 🪙\n"
-        "━━━━━━━━━━━━━━\n"
+        "➖➖➖➖➖➖➖➖➖➖\n"
         f"👤 گیرنده: {recipient_name}\n"
         f"💰 مبلغ انتقال: {fmt(amount)} میوپوینت\n"
         f"🧾 کارمزد ({settings.transfer_fee_percent}٪): {fmt(fee)} میوپوینت\n"
         f"💸 مجموع کسر از حسابت: {fmt(total)} میوپوینت\n"
-        "━━━━━━━━━━━━━━\n"
+        "➖➖➖➖➖➖➖➖➖➖\n"
         f"حساب جدیدت: 💰 {fmt(new_balance)}"
     )
 
@@ -300,7 +300,7 @@ def admin_text(stats: dict, maintenance: bool, log_report: dict,
     state = "در حال تعمیر (خاموش)" if maintenance else "روشن"
     return (
         "🪙 پنل مدیریت 👑\n"
-        "━━━━━━━━━━━━━━\n"
+        "➖➖➖➖➖➖➖➖➖➖\n"
         f"🤖 وضعیت بات: {state}\n"
         f"⏳ آپتایم: {format_uptime()}\n"
         f"🌐 حالت: {mode}\n"
@@ -309,7 +309,7 @@ def admin_text(stats: dict, maintenance: bool, log_report: dict,
         f"💰 کل ورودی میزها: {fmt(stats['total_entry_volume'])} میوپوینت\n"
         f"💸 برداشت‌ها: {stats['withdrawals']}\n"
         f"🗂 لاگ‌ها: {log_report['files']} فایل، {format_bytes(log_report['bytes'])}\n"
-        "━━━━━━━━━━━━━━\n"
+        "➖➖➖➖➖➖➖➖➖➖\n"
         f"👑 مالک: {owner_id}\n"
         "ادمین‌ها رو از دکمه پایین مدیریت کن."
     )
@@ -319,14 +319,14 @@ def admin_list_text(admins: list[dict], owner_id: int) -> str:
     """Admin list screen for the panel."""
     lines = [
         "👑 ادمین‌های بات",
-        "━━━━━━━━━━━━━━",
+        "➖➖➖➖➖➖➖➖➖➖",
         f"👑 مالک: {owner_id} (همیشه ادمینه، حذف نمی‌شه)",
     ]
     if not admins:
         lines.append("— ادمین دیگه‌ای نیست —")
     for a in admins:
         lines.append(f"• {a['telegram_id']} (اضافه‌کننده: {a['added_by']})")
-    lines.append("━━━━━━━━━━━━━━")
+    lines.append("➖➖➖➖➖➖➖➖➖➖")
     lines.append("برای اضافه کردن، دکمه «➕ اضافه کردن ادمین» رو بزن و آیدی عددی تلگرام رو در جواب پیام بفرست.")
     return "\n".join(lines)
 
@@ -357,7 +357,7 @@ def admin_withdrawals_text(rows: list[dict], fee: str | None = None) -> str:
     shared transactions id). Rows created before that column existed
     have withdraw_no NULL and show no number.
     """
-    lines = ["💸 برداشت‌های اخیر", "━━━━━━━━━━━━━━"]
+    lines = ["💸 برداشت‌های اخیر", "➖➖➖➖➖➖➖➖➖➖"]
     if not rows:
         lines.append("— برداشتی ثبت نشده —")
     for r in rows:
@@ -373,7 +373,7 @@ def admin_withdrawals_text(rows: list[dict], fee: str | None = None) -> str:
         lines.append(
             f"• {num}کاربر {r['user_id']}: {fmt(-int(r['amount']))} میوپوینت — {mark}"
         )
-    lines.append("━━━━━━━━━━━━━━")
+    lines.append("➖➖➖➖➖➖➖➖➖➖")
     lines.append(f"💸 کارمزد برداشت: {fee_display(fee)}")
     lines.append("مبلغ همون لحظه از موجودی کم شده؛ تایید یعنی پرداخت، رد یعنی برگشت به موجودی.")
     return "\n".join(lines)
@@ -398,7 +398,7 @@ def owner_withdrawal_text(user: dict, amount: int, fee_amount: int,
     account = user.get("bank_account") or "ثبت نشده ⚠️"
     return (
         f"💸 درخواست برداشت جدید #{withdraw_no}\n"
-        "━━━━━━━━━━━━━━\n"
+        "➖➖➖➖➖➖➖➖➖➖\n"
         f"👤 {who}\n"
         f"🪪 آیدی: {user['telegram_id']}\n"
         f"💸 مبلغ درخواست: {fmt(amount)} میوپوینت\n"
@@ -406,7 +406,7 @@ def owner_withdrawal_text(user: dict, amount: int, fee_amount: int,
         f"💰 مبلغ قابل پرداخت دستی: {fmt(amount - fee_amount)} میوپوینت\n"
         f"🏦 شماره حساب بازیکن: {account}\n"
         f"💰 موجودی بعد از برداشت: {fmt(new_balance)} میوپوینت\n"
-        "━━━━━━━━━━━━━━\n"
+        "➖➖➖➖➖➖➖➖➖➖\n"
         "مبلغ از موجودیش کم شده؛ چک کن و دستی واریز کن.\n"
         "تایید/رد: پنل مدیریت ⬅️ برداشت‌های اخیر"
     )
@@ -422,9 +422,9 @@ def admin_fee_text(fee: str | None) -> str:
     """
     return (
         "⚙️ کارمزد برداشت\n"
-        "━━━━━━━━━━━━━━\n"
+        "➖➖➖➖➖➖➖➖➖➖\n"
         f"💸 کارمزد برداشت: {fee_display(fee)}\n"
-        "━━━━━━━━━━━━━━\n"
+        "➖➖➖➖➖➖➖➖➖➖\n"
         "مقدار رو می‌تونی به‌صورت مبلغ ثابت (مثلاً 50000) یا درصد\n"
         "(مثلاً 1%) بفرستی. برای پاک کردن، «حذف» بفرست.\n"
         "تا وقتی تعیین نشده، هیچ کارمزدی کم نمی‌شه."
@@ -433,7 +433,7 @@ def admin_fee_text(fee: str | None) -> str:
 
 def admin_top_text(rows: list[dict]) -> str:
     """Top 10 players by balance — «🏆 برترین‌ها»."""
-    lines = ["🏆 برترین بازیکن‌ها (بر اساس موجودی)", "━━━━━━━━━━━━━━"]
+    lines = ["🏆 برترین بازیکن‌ها (بر اساس موجودی)", "➖➖➖➖➖➖➖➖➖➖"]
     if not rows:
         lines.append("— هنوز کاربری نیست —")
     medals = ["🥇", "🥈", "🥉"]
@@ -443,13 +443,13 @@ def admin_top_text(rows: list[dict]) -> str:
         lines.append(
             f"{medal} {name} ({r['telegram_id']}): 💰 {fmt(int(r['balance']))}"
         )
-    lines.append("━━━━━━━━━━━━━━")
+    lines.append("➖➖➖➖➖➖➖➖➖➖")
     return "\n".join(lines)
 
 
 def admin_games_text(rows: list[dict]) -> str:
     """Last 10 finished tables — «🎲 بازی‌های اخیر»."""
-    lines = ["🎲 بازی‌های اخیر", "━━━━━━━━━━━━━━"]
+    lines = ["🎲 بازی‌های اخیر", "➖➖➖➖➖➖➖➖➖➖"]
     if not rows:
         lines.append("— هنوز بازی تموم‌شده‌ای نیست —")
     for r in rows:
@@ -461,7 +461,7 @@ def admin_games_text(rows: list[dict]) -> str:
             f"• {mode_label(r['mode'])} | شرط {fmt(int(r['entry_amount']))}"
             f" | جایزه {fmt(int(r['prize']))} | برنده: {winner} | {when_s}"
         )
-    lines.append("━━━━━━━━━━━━━━")
+    lines.append("➖➖➖➖➖➖➖➖➖➖")
     return "\n".join(lines)
 
 
@@ -471,7 +471,7 @@ def admin_user_text(stats: dict) -> str:
     name = u.get("first_name") or u.get("username") or str(u["telegram_id"])
     lines = [
         "🔍 مشخصات کاربر",
-        "━━━━━━━━━━━━━━",
+        "➖➖➖➖➖➖➖➖➖➖",
         f"👤 نام: {name}",
         f"🪪 آیدی: {u['telegram_id']}",
     ]
@@ -486,14 +486,14 @@ def admin_user_text(stats: dict) -> str:
         f"💳 برداشت‌ها: {stats['withdrawals']} بار، "
         f"مجموع {fmt(stats['withdrawn_total'])} میوپوینت",
         f"وضعیت: {'مسدود شده' if stats['banned'] else 'عادی'}",
-        "━━━━━━━━━━━━━━",
+        "➖➖➖➖➖➖➖➖➖➖",
     ]
     return "\n".join(lines)
 
 
 def admin_bans_text(rows: list[dict]) -> str:
     """Banned users list for the panel."""
-    lines = ["کاربرهای مسدودشده", "━━━━━━━━━━━━━━"]
+    lines = ["کاربرهای مسدودشده", "➖➖➖➖➖➖➖➖➖➖"]
     if not rows:
         lines.append("— کسی مسدود نیست —")
     for r in rows:
@@ -501,7 +501,7 @@ def admin_bans_text(rows: list[dict]) -> str:
         lines.append(
             f"• {r['telegram_id']} (توسط {r['banned_by']}){reason}"
         )
-    lines.append("━━━━━━━━━━━━━━")
+    lines.append("➖➖➖➖➖➖➖➖➖➖")
     lines.append("برای مسدود کردن، دکمه «➕ مسدود کردن» رو بزن و آیدی رو در جواب پیام بفرست.")
     return "\n".join(lines)
 
@@ -517,14 +517,14 @@ def admin_bans_text(rows: list[dict]) -> str:
 
 LEADERBOARD_TEXT = (
     "🏆 لیدربرد کازینو 🪙\n"
-    "━━━━━━━━━━━━━━\n"
+    "➖➖➖➖➖➖➖➖➖➖\n"
     "کدوم لیدربرد رو می‌خوای ببینی میوخل؟"
 )
 
 
 def _lb_lines(title: str, rows: list[dict], value) -> str:
     """Shared top-10 renderer: 🥇🥈🥉 for the first three, then 4. ..."""
-    lines = [title, "━━━━━━━━━━━━━━"]
+    lines = [title, "➖➖➖➖➖➖➖➖➖➖"]
     if not rows:
         lines.append("— هنوز کسی نیست —")
     medals = ["🥇", "🥈", "🥉"]
@@ -532,7 +532,7 @@ def _lb_lines(title: str, rows: list[dict], value) -> str:
         medal = medals[i] if i < 3 else f"{i + 1}."
         name = r.get("first_name") or r.get("username") or str(r["telegram_id"])
         lines.append(f"{medal} {name}: {value(r)}")
-    lines.append("━━━━━━━━━━━━━━")
+    lines.append("➖➖➖➖➖➖➖➖➖➖")
     return "\n".join(lines)
 
 
@@ -588,7 +588,7 @@ def setup_text(entry: int | None, mode: str | None, awaiting: str | None) -> str
     )
     text = (
         "🪙 🎰 گردونه شانس 👑\n"
-        "━━━━━━━━━━━━━━\n"
+        "➖➖➖➖➖➖➖➖➖➖\n"
         "میز قمار رو بچین ❗\n\n"
         f"{entry_line}\n"
         f"{count_line}"

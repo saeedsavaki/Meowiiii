@@ -135,6 +135,9 @@ _MAP: tuple[tuple[str, str], ...] = (
     ("🍇", "grape"),
     ("🍋", "lemon"),
     ("7️⃣", "seven"),
+    # Saeed 2026-12-15 ~21:06: premium ➖ for the divider line
+    # (was a box-drawing line, not an emoji).
+    ("➖", "line"),
 )
 
 

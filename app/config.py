@@ -321,6 +321,9 @@ class Settings:
     emoji_bar_b: str = os.getenv("EMOJI_BAR_B", "5294446571356697709")
     emoji_bar_a: str = os.getenv("EMOJI_BAR_A", "5293991227513914037")
     emoji_bar_r: str = os.getenv("EMOJI_BAR_R", "5328162635860948105")
+    # Saeed 2026-12-15 ~21:06 Tehran sent premium ➖➖➖ «این برای
+    # خط» — replaces the old divider line in every panel.
+    emoji_line: str = os.getenv("EMOJI_LINE", "5301240299085906131")
 
 
 def premium_emoji_id(name: str) -> str | None:
