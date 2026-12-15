@@ -13,7 +13,7 @@ MAIN = (APP / "main.py").read_text()
 
 class GroupLocks(unittest.TestCase):
     def test_lock_commands(self):
-        for label in ("گروه", "استیکر", "گیف", "عکس", "ویدیو", "فوروارد"):
+        for label in ("گروه", "استیکر", "گیف", "عکس", "ویدیو", "فوروارد", "ویس"):
             self.assertIn(f'"{label}"', HANDLERS)
         self.assertIn('"بستن چت همه": ("group", True)', HANDLERS)
         self.assertIn('f"بازکردن قفل {_label}"', HANDLERS)
@@ -31,6 +31,7 @@ class GroupLocks(unittest.TestCase):
         self.assertIn("filters.PHOTO", MAIN)
         self.assertIn("filters.VIDEO", MAIN)
         self.assertIn("filters.FORWARDED", MAIN)
+        self.assertIn("filters.VOICE", MAIN)
         self.assertIn("handlers.on_lockable_media", MAIN)
 
     def test_bank_panel_forward_exempt(self):

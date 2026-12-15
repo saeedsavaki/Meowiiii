@@ -1,0 +1,39 @@
+"""Welcome text + rules refresh (Saeed, 2026-12-15): admin panel
+sets the new-member welcome text (bot_settings welcome_text,
+{name} placeholder, empty = off); rules panel covers group locks,
+mute/ban and fake-charge ban."""
+import pathlib
+import unittest
+
+APP = pathlib.Path(__file__).resolve().parent.parent / "app"
+HANDLERS = (APP / "handlers.py").read_text()
+MAIN = (APP / "main.py").read_text()
+SERVICES = (APP / "services.py").read_text()
+
+
+class Welcome(unittest.TestCase):
+    def test_admin_panel_button_and_callbacks(self):
+        self.assertIn('"👋 متن خوش‌آمد", "admin:welcome"', HANDLERS)
+        self.assertIn('data == "admin:welcome:set"', HANDLERS)
+        self.assertIn('data == "admin:welcome:off"', HANDLERS)
+        self.assertIn("admin_set_welcome:", HANDLERS)
+        self.assertIn("_admin_welcome_reply(update, context)", HANDLERS)
+
+    def test_new_member_handler(self):
+        self.assertIn("async def on_new_members", HANDLERS)
+        self.assertIn("filters.StatusUpdate.NEW_CHAT_MEMBERS", MAIN)
+        self.assertIn("handlers.on_new_members", MAIN)
+        self.assertIn('db.get_setting("welcome_text")', HANDLERS)
+        self.assertIn('replace("{name}"', HANDLERS)
+
+
+class RulesRefresh(unittest.TestCase):
+    def test_group_rules_section(self):
+        self.assertIn("🔒 قوانین گروه", SERVICES)
+        self.assertIn("شارژ جعلی = بن", SERVICES)
+        self.assertIn("قفل‌های گروه", SERVICES)
+        self.assertIn("کمتر از مبلغ واریز نکنید", SERVICES)
+
+
+if __name__ == "__main__":
+    unittest.main()

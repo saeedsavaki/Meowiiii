@@ -221,14 +221,17 @@ def build_app() -> Application:
         handlers.on_slot_dice))
     # Plain-text router handles موجودی / قمار / کازینو
     # and replies to the setup panel. Commands are excluded.
-    # Group locks (Saeed, 2026-12-15): sticker/gif/photo/video/
+    # Group locks (Saeed, 2026-12-15): sticker/gif/photo/video/voice/
     # forward from non-admins are deleted while locked. Registered
     # before the text router; forwarded text that is allowed falls
     # through to on_text inside the handler (deposit panels).
     app.add_handler(MessageHandler(
         filters.Sticker.ALL | filters.ANIMATION | filters.PHOTO
-        | filters.VIDEO | filters.FORWARDED,
+        | filters.VIDEO | filters.VOICE | filters.FORWARDED,
         handlers.on_lockable_media))
+    # Welcome new group members (text set in the admin panel).
+    app.add_handler(MessageHandler(
+        filters.StatusUpdate.NEW_CHAT_MEMBERS, handlers.on_new_members))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handlers.on_text))
     # Meowie edits its panel into the successful receipt — without
     # this, instant auto-charge never sees the receipt.

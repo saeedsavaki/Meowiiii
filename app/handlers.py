@@ -401,7 +401,9 @@ def _admin_keyboard(maintenance: bool) -> InlineKeyboardMarkup:
          _btn("📣 پیام همگانی", "admin:bcast", style="success")],
         [_btn("مسدودها", "admin:bans", style="danger"),
          _btn("⚙️ کارمزد برداشت", "admin:fees", style="primary")],
-        [_btn("تیکت‌های پشتیبانی", "admin:tickets", style="success")],
+        [_btn("تیکت‌های پشتیبانی", "admin:tickets", style="success"),
+         _btn("🔒 قفل‌های گروه", "admin:locks", style="primary")],
+        [_btn("👋 متن خوش‌آمد", "admin:welcome", style="success")],
         [_btn(toggle, "admin:maint",
               style="success" if maintenance else "danger")],
         [_btn("🗑️ پاک‌کردن لاگ‌ها", "admin:cleanlogs", style="danger")],
@@ -715,6 +717,99 @@ async def _admin_fee_reply(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     return True
 
 
+DEFAULT_WELCOME_TEXT = (
+    "👋 خوش اومدی {name} به کازینو میویی 👑\n"
+    "برای شروع بنویس: قمار یا کازینو\n"
+    "موجودی، بانک و قوانین هم توی پنل هستن. موفق باشی 🪙")
+
+
+async def _show_welcome_settings(query) -> None:
+    """«👋 متن خوش‌آمد» screen — current welcome text + set/clear."""
+    current = await db.get_setting("welcome_text")
+    shown = DEFAULT_WELCOME_TEXT if current is None else (
+        current or "— خاموشه، خوش‌آمدی فرستاده نمی‌شه —")
+    text = ("👋 متن خوش‌آمد عضو جدید\n"
+            "━━━━━━━━━━━━━━\n"
+            f"{shown}\n"
+            "━━━━━━━━━━━━━━\n"
+            "▸ {name} توی متن با اسم عضو جدید جایگزین می‌شه.")
+    keyboard = InlineKeyboardMarkup([
+        [_btn("✏️ تنظیم متن خوش‌آمد", "admin:welcome:set", style="success")],
+        [_btn("🗑️ خاموش کردن خوش‌آمد", "admin:welcome:off", style="danger")],
+        [_btn("⬅️ برگرد", "admin:back")],
+    ])
+    await query.edit_message_text(
+        text, reply_markup=keyboard, entities=_ents(text))
+
+
+async def _admin_welcome_reply(update: Update,
+                               context: ContextTypes.DEFAULT_TYPE) -> bool:
+    """Reply to the welcome-text prompt with the new text.
+
+    Stored in bot_settings (welcome_text) so it survives restarts.
+    «حذف» turns the welcome off. Returns True if handled."""
+    msg = update.message
+    if msg is None or msg.reply_to_message is None or not msg.text:
+        return False
+    user = update.effective_user
+    if user is None:
+        return False
+    chat_id = update.effective_chat.id
+    user_id = int(user.id)
+    raw = await rds.get_redis().get(f"admin_set_welcome:{chat_id}:{user_id}")
+    if not raw:
+        return False
+    try:
+        state = json.loads(raw)
+    except ValueError:
+        return False
+    if state.get("panel_message_id") != msg.reply_to_message.message_id:
+        return False
+    if not await _admin_allowed(update):
+        return False
+    text = msg.text.strip()
+    await rds.get_redis().delete(f"admin_set_welcome:{chat_id}:{user_id}")
+    if text in ("حذف", "پاک", "حذف کن", "خاموش"):
+        await db.set_setting("welcome_text", "")
+        reply = "🗑️ خوش‌آمد خاموش شد؛ برای عضو جدید پیامی فرستاده نمی‌شه."
+        await msg.reply_text(reply, entities=_ents(reply))
+        return True
+    await db.set_setting("welcome_text", text)
+    reply = f"✅ متن خوش‌آمد تنظیم شد:\n{text}"
+    await msg.reply_text(reply, entities=_ents(reply))
+    return True
+
+
+async def on_new_members(update: Update,
+                         context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Welcome new members of the allowed group (Saeed, 2026-12-15).
+
+    Text comes from the admin panel (bot_settings welcome_text);
+    unset = DEFAULT_WELCOME_TEXT, empty = off. {name} is replaced
+    with the new member's first name. Bots are not welcomed."""
+    msg = update.effective_message
+    if msg is None or not msg.new_chat_members:
+        return
+    chat = update.effective_chat
+    if chat is None or getattr(chat, "type", None) == "private":
+        return
+    if settings.allowed_chat_id and int(chat.id) != settings.allowed_chat_id:
+        return
+    current = await db.get_setting("welcome_text")
+    template = DEFAULT_WELCOME_TEXT if current is None else current
+    if not template:
+        return
+    for member in msg.new_chat_members:
+        if member.is_bot:
+            continue
+        text = template.replace("{name}", member.first_name or "رفیق")
+        try:
+            await context.bot.send_message(
+                chat_id=chat.id, text=text, entities=_ents(text))
+        except Exception:
+            pass
+
+
 async def _show_bans(query) -> None:
     rows = await db.list_banned()
     text = services.admin_bans_text(rows)
@@ -773,6 +868,60 @@ async def _on_admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE,
     if data in ("admin:refresh", "admin:back"):
         await query.answer()
         await _show_panel()
+        return
+
+    if data == "admin:locks" or data.startswith("admin:lock:"):
+        # Group locks live ONLY in the admin/owner panel (Saeed,
+        # 2026-12-15: «اینا فقط تو پنل ادمین و مالک باشن») — caller
+        # already checked _admin_allowed. Text commands in the group
+        # stay admin/owner-only too (see _lock_cmd).
+        if data.startswith("admin:lock:"):
+            key = data.split(":")[-1]
+            if key not in _LOCKS:
+                await query.answer("❌ قفل نامعتبر", show_alert=True)
+                return
+            lock = await db.get_setting(f"lock_{key}") != "1"
+            if key == "group" and not await _apply_group_lock(
+                    context, settings.allowed_chat_id, lock):
+                await query.answer(
+                    "❌ نشد؛ بات باید ادمین گروه باشه و دسترسی "
+                    "«محدود کردن اعضا» رو داشته باشه.", show_alert=True)
+                return
+            await db.set_setting(f"lock_{key}", "1" if lock else "0")
+            await query.answer(
+                f"{'🔒' if lock else '🔓'} قفل {_LOCKS[key]} "
+                f"{'فعال شد' if lock else 'باز شد'}.")
+        text, keyboard = await _locks_panel()
+        await query.edit_message_text(
+            text, reply_markup=keyboard, entities=_ents(text))
+        if data == "admin:locks":
+            await query.answer()
+        return
+
+    if data == "admin:welcome":
+        await _show_welcome_settings(query)
+        await query.answer()
+        return
+
+    if data == "admin:welcome:off":
+        await db.set_setting("welcome_text", "")
+        await query.answer("🗑️ خوش‌آمد خاموش شد.")
+        await _show_welcome_settings(query)
+        return
+
+    if data == "admin:welcome:set":
+        await query.answer()
+        prompt = ("👋 تنظیم متن خوش‌آمد\n\n"
+                  "متن جدید رو در جواب همین پیام بفرست.\n"
+                  "{name} با اسم عضو جدید جایگزین می‌شه.\n"
+                  "برای خاموش کردن، «حذف» بفرست.")
+        msg = await context.bot.send_message(
+            chat_id=chat_id, text=prompt, entities=_ents(prompt))
+        await rds.get_redis().set(
+            f"admin_set_welcome:{chat_id}:{user_id}",
+            json.dumps({"panel_message_id": msg.message_id}),
+            ex=settings.table_ttl_seconds,
+        )
         return
 
     if data == "admin:list":
@@ -3481,7 +3630,8 @@ async def _moderation_cmd(update: Update,
 
 # --- group locks (Saeed, 2026-12-15) ---------------------------------------
 # «بستن چت همه و قفل گروه رو اضافه کن / قفل استیکر = بازکردن قفل
-# استیکر / قفل گیف / قفل عکس / قفل ویدیو / قفل فوروارد / وقتی یکی
+# استیکر / قفل گیف / قفل عکس / قفل ویدیو / قفل فوروارد / قفل ویس /
+# وقتی یکی
 # از اینارو تو گروه بنویسم اعمال بشه» — admin/owner only, allowed
 # group only. Group lock uses Telegram chat permissions (non-admins
 # cannot send at all). Media/forward locks are enforced by deleting
@@ -3497,6 +3647,7 @@ _LOCKS = {
     "photo": "عکس",
     "video": "ویدیو",
     "forward": "فوروارد",
+    "voice": "ویس",
 }
 
 _LOCK_CMD_MAP = {}
@@ -3519,6 +3670,48 @@ def _norm_cmd(text: str) -> str:
     return " ".join(text.strip().split()).replace("ي", "ی").replace("ك", "ک")
 
 
+async def _apply_group_lock(context, chat_id, lock: bool) -> bool:
+    """Set Telegram chat permissions for the group lock. False on error."""
+    try:
+        if lock:
+            perms = ChatPermissions(can_send_messages=False)
+        else:
+            perms = ChatPermissions(
+                can_send_messages=True, can_send_audios=True,
+                can_send_documents=True, can_send_photos=True,
+                can_send_videos=True, can_send_video_notes=True,
+                can_send_voice_notes=True, can_send_polls=True,
+                can_send_other_messages=True,
+                can_add_web_page_previews=True,
+                can_invite_users=True)
+        await context.bot.set_chat_permissions(chat_id, perms)
+        return True
+    except Exception:
+        return False
+
+
+async def _locks_panel() -> tuple[str, InlineKeyboardMarkup]:
+    """Admin/owner-only locks screen; toggles edit this panel in place."""
+    lines = ["🔒 قفل‌های گروه", "━━━━━━━━━━━━━━",
+             "فقط ادمین و مالک می‌تونن تغییرشون بدن.",
+             "دستور متنی تو گروه هم کار می‌کنه: قفل استیکر / بازکردن قفل استیکر", ""]
+    rows = []
+    items = list(_LOCKS.items())
+    for i in range(0, len(items), 2):
+        row = []
+        for key, label in items[i:i + 2]:
+            locked = await db.get_setting(f"lock_{key}") == "1"
+            lines.append(f"{'🔒' if locked else '🔓'} قفل {label}: "
+                         f"{'بسته' if locked else 'باز'}")
+            row.append(_btn(
+                f"{'🔒' if locked else '🔓'} {label}",
+                f"admin:lock:{key}",
+                style="primary" if locked else "success"))
+        rows.append(row)
+    rows.append([_btn("⬅️ برگرد", "admin:back")])
+    return "\n".join(lines), InlineKeyboardMarkup(rows)
+
+
 async def _lock_cmd(update: Update,
                     context: ContextTypes.DEFAULT_TYPE) -> bool:
     msg = update.message
@@ -3536,25 +3729,11 @@ async def _lock_cmd(update: Update,
         return False  # silent for non-admins
     key, lock = hit
     label = _LOCKS[key]
-    if key == "group":
-        try:
-            if lock:
-                perms = ChatPermissions(can_send_messages=False)
-            else:
-                perms = ChatPermissions(
-                    can_send_messages=True, can_send_audios=True,
-                    can_send_documents=True, can_send_photos=True,
-                    can_send_videos=True, can_send_video_notes=True,
-                    can_send_voice_notes=True, can_send_polls=True,
-                    can_send_other_messages=True,
-                    can_add_web_page_previews=True,
-                    can_invite_users=True)
-            await context.bot.set_chat_permissions(chat.id, perms)
-        except Exception:
-            err = ("❌ نشد؛ بات باید ادمین گروه باشه و دسترسی "
-                   "«محدود کردن اعضا» رو داشته باشه.")
-            await msg.reply_text(err, entities=_ents(err))
-            return True
+    if key == "group" and not await _apply_group_lock(context, chat.id, lock):
+        err = ("❌ نشد؛ بات باید ادمین گروه باشه و دسترسی "
+               "«محدود کردن اعضا» رو داشته باشه.")
+        await msg.reply_text(err, entities=_ents(err))
+        return True
     await db.set_setting(f"lock_{key}", "1" if lock else "0")
     if key == "group":
         text = ("🔒 چت گروه بسته شد؛ فقط ادمین‌ها می‌تونن پیام بدن.\n"
@@ -3570,7 +3749,7 @@ async def _lock_cmd(update: Update,
 
 async def on_lockable_media(update: Update,
                             context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Delete locked sticker/gif/photo/video/forward from non-admins."""
+    """Delete locked sticker/gif/photo/video/forward/voice from non-admins."""
     msg = update.effective_message
     if msg is None or msg.from_user is None or msg.from_user.is_bot:
         return
@@ -3602,6 +3781,8 @@ async def on_lockable_media(update: Update,
         kinds.append("photo")
     if getattr(msg, "video", None):
         kinds.append("video")
+    if getattr(msg, "voice", None):
+        kinds.append("voice")
     if not kinds:
         if msg.text:
             await on_text(update, context)
@@ -3841,6 +4022,8 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if await _admin_ban_reply(update, context):
         return
     if await _admin_fee_reply(update, context):
+        return
+    if await _admin_welcome_reply(update, context):
         return
     if await _admin_ticket_reply(update, context):
         return
