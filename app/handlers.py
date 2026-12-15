@@ -720,7 +720,7 @@ async def _admin_fee_reply(update: Update, context: ContextTypes.DEFAULT_TYPE) -
 
 
 DEFAULT_WELCOME_TEXT = (
-    "👋 خوش اومدی {name} به کازینو میویی 👑\n"
+    "👋 خوش اومدی {name} به کازینو ساواکی 👑\n"
     "برای شروع بنویس: قمار یا کازینو\n"
     "موجودی، بانک و قوانین هم توی پنل هستن.\n"
     "قبل از قمار و استفاده از بات، حتماً توی پیوی بات رو استارت کنید 🙏\n"
