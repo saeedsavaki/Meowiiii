@@ -3478,6 +3478,153 @@ async def _moderation_cmd(update: Update,
 
 
 
+
+# --- group locks (Saeed, 2026-12-15) ---------------------------------------
+# «بستن چت همه و قفل گروه رو اضافه کن / قفل استیکر = بازکردن قفل
+# استیکر / قفل گیف / قفل عکس / قفل ویدیو / قفل فوروارد / وقتی یکی
+# از اینارو تو گروه بنویسم اعمال بشه» — admin/owner only, allowed
+# group only. Group lock uses Telegram chat permissions (non-admins
+# cannot send at all). Media/forward locks are enforced by deleting
+# the message (Telegram has no separate sticker-vs-gif or forward
+# permission), persisted in bot_settings so they survive restarts.
+# Admins/owner are exempt. Forwarded Meowie bank panels stay exempt
+# so deposit crediting keeps working while the forward lock is on.
+
+_LOCKS = {
+    "group": "گروه",
+    "sticker": "استیکر",
+    "gif": "گیف",
+    "photo": "عکس",
+    "video": "ویدیو",
+    "forward": "فوروارد",
+}
+
+_LOCK_CMD_MAP = {}
+for _key, _label in _LOCKS.items():
+    _LOCK_CMD_MAP[f"قفل {_label}"] = (_key, True)
+    _LOCK_CMD_MAP[f"بازکردن قفل {_label}"] = (_key, False)
+    _LOCK_CMD_MAP[f"باز کردن قفل {_label}"] = (_key, False)
+    _LOCK_CMD_MAP[f"رفع قفل {_label}"] = (_key, False)
+_LOCK_CMD_MAP.update({
+    "بستن چت همه": ("group", True),
+    "بستن گروه": ("group", True),
+    "بازکردن چت همه": ("group", False),
+    "باز کردن چت همه": ("group", False),
+    "بازکردن گروه": ("group", False),
+    "باز کردن گروه": ("group", False),
+})
+
+
+def _norm_cmd(text: str) -> str:
+    return " ".join(text.strip().split()).replace("ي", "ی").replace("ك", "ک")
+
+
+async def _lock_cmd(update: Update,
+                    context: ContextTypes.DEFAULT_TYPE) -> bool:
+    msg = update.message
+    if msg is None or not msg.text:
+        return False
+    hit = _LOCK_CMD_MAP.get(_norm_cmd(msg.text))
+    if hit is None:
+        return False
+    chat = update.effective_chat
+    if chat is None or getattr(chat, "type", None) == "private":
+        return False
+    if settings.allowed_chat_id and int(chat.id) != settings.allowed_chat_id:
+        return False
+    if not await _is_admin(int(update.effective_user.id)):
+        return False  # silent for non-admins
+    key, lock = hit
+    label = _LOCKS[key]
+    if key == "group":
+        try:
+            if lock:
+                perms = ChatPermissions(can_send_messages=False)
+            else:
+                perms = ChatPermissions(
+                    can_send_messages=True, can_send_audios=True,
+                    can_send_documents=True, can_send_photos=True,
+                    can_send_videos=True, can_send_video_notes=True,
+                    can_send_voice_notes=True, can_send_polls=True,
+                    can_send_other_messages=True,
+                    can_add_web_page_previews=True,
+                    can_invite_users=True)
+            await context.bot.set_chat_permissions(chat.id, perms)
+        except Exception:
+            err = ("❌ نشد؛ بات باید ادمین گروه باشه و دسترسی "
+                   "«محدود کردن اعضا» رو داشته باشه.")
+            await msg.reply_text(err, entities=_ents(err))
+            return True
+    await db.set_setting(f"lock_{key}", "1" if lock else "0")
+    if key == "group":
+        text = ("🔒 چت گروه بسته شد؛ فقط ادمین‌ها می‌تونن پیام بدن.\n"
+                "برای باز کردن: بازکردن قفل گروه" if lock else
+                "🔓 قفل گروه باز شد؛ همه می‌تونن چت بدن.")
+    else:
+        text = (f"🔒 قفل {label} فعال شد؛ {label} غیرادمین حذف می‌شه.\n"
+                f"برای باز کردن: بازکردن قفل {label}" if lock else
+                f"🔓 قفل {label} باز شد.")
+    await msg.reply_text(text, entities=_ents(text))
+    return True
+
+
+async def on_lockable_media(update: Update,
+                            context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Delete locked sticker/gif/photo/video/forward from non-admins."""
+    msg = update.effective_message
+    if msg is None or msg.from_user is None or msg.from_user.is_bot:
+        return
+    chat = update.effective_chat
+    if chat is None or getattr(chat, "type", None) == "private":
+        return
+    if settings.allowed_chat_id and int(chat.id) != settings.allowed_chat_id:
+        return
+    origin = getattr(msg, "forward_origin", None)
+    sender = getattr(origin, "sender_user", None) if origin else None
+    if sender is None:
+        sender = getattr(msg, "forward_from", None)
+    is_forward = origin is not None or sender is not None
+    # Meowie bank panel forwards = deposit flow; never delete those.
+    if is_forward and sender is not None and getattr(sender, "is_bot", False):
+        uname = (getattr(sender, "username", "") or "").lower()
+        if uname in settings.bank_bot_usernames:
+            if msg.text:
+                await on_text(update, context)
+            return
+    kinds = []
+    if is_forward:
+        kinds.append("forward")
+    if getattr(msg, "sticker", None):
+        kinds.append("sticker")
+    if getattr(msg, "animation", None):
+        kinds.append("gif")
+    if getattr(msg, "photo", None):
+        kinds.append("photo")
+    if getattr(msg, "video", None):
+        kinds.append("video")
+    if not kinds:
+        if msg.text:
+            await on_text(update, context)
+        return
+    locked = False
+    for kind in kinds:
+        if await db.get_setting(f"lock_{kind}") == "1":
+            locked = True
+            break
+    if not locked:
+        if msg.text:
+            await on_text(update, context)
+        return
+    if await _is_admin(int(msg.from_user.id)):
+        if msg.text:
+            await on_text(update, context)
+        return
+    try:
+        await msg.delete()
+    except Exception:
+        pass
+
+
 _LINK_RE = re.compile(
     r"(https?://|www\.|t\.me/|telegram\.me/|@[A-Za-z][A-Za-z0-9_]{4,})",
     re.IGNORECASE)
@@ -3675,6 +3822,8 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             await rds.get_redis().set(
                 f"dep_intent:{msg.chat_id}:{update.effective_user.id}",
                 str(_amt), ex=3600)
+    if await _lock_cmd(update, context):
+        return
     if await _moderation_cmd(update, context):
         return
     if await _anti_spam(update, context):
