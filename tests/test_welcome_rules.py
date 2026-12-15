@@ -19,6 +19,13 @@ class Welcome(unittest.TestCase):
         self.assertIn("admin_set_welcome:", HANDLERS)
         self.assertIn("_admin_welcome_reply(update, context)", HANDLERS)
 
+    def test_default_welcome_asks_start_in_pv_before_good_luck(self):
+        # Saeed 2026-12-15: before «موفق باشی» tell newcomers to
+        # start the bot in its PV before gambling.
+        self.assertIn("قبل قمار حتماً برید توی پیوی بات، بات رو استارت کنید. ممنون", HANDLERS)
+        self.assertLess(HANDLERS.index("قبل قمار حتماً"),
+                        HANDLERS.index("موفق باشی"))
+
     def test_new_member_handler(self):
         self.assertIn("async def on_new_members", HANDLERS)
         self.assertIn("filters.StatusUpdate.NEW_CHAT_MEMBERS", MAIN)

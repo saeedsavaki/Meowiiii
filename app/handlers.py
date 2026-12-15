@@ -722,7 +722,9 @@ async def _admin_fee_reply(update: Update, context: ContextTypes.DEFAULT_TYPE) -
 DEFAULT_WELCOME_TEXT = (
     "👋 خوش اومدی {name} به کازینو میویی 👑\n"
     "برای شروع بنویس: قمار یا کازینو\n"
-    "موجودی، بانک و قوانین هم توی پنل هستن. موفق باشی 🪙")
+    "موجودی، بانک و قوانین هم توی پنل هستن.\n"
+    "قبل قمار حتماً برید توی پیوی بات، بات رو استارت کنید. ممنون 🙏\n"
+    "موفق باشی 🪙")
 
 
 async def _show_welcome_settings(query) -> None:
