@@ -21,6 +21,7 @@ from telegram.ext import (
     Application,
     ApplicationHandlerStop,
     CallbackQueryHandler,
+    ChatMemberHandler,
     CommandHandler,
     MessageHandler,
     TypeHandler,
@@ -224,6 +225,11 @@ def build_app() -> Application:
     # Welcome new group members (text set in the admin panel).
     app.add_handler(MessageHandler(
         filters.StatusUpdate.NEW_CHAT_MEMBERS, handlers.on_new_members))
+    # Joining via invite/public link may not create a service
+    # message; chat_member updates (bot is admin, allowed_updates
+    # is ALL_TYPES) are the reliable join signal (2026-12-15).
+    app.add_handler(ChatMemberHandler(
+        handlers.on_chat_member, ChatMemberHandler.CHAT_MEMBER))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handlers.on_text))
     # Meowie edits its panel into the successful receipt — without
     # this, instant auto-charge never sees the receipt.

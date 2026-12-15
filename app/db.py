@@ -674,8 +674,12 @@ async def create_table(chat_id: int, creator_id: int, mode: str, entry: int,
 
 
 async def get_table(table_id: str) -> dict | None:
+    try:
+        tid = UUID(str(table_id))
+    except (ValueError, AttributeError, TypeError):
+        return None  # malformed id from an old/forged button: no crash
     async with pool().acquire() as conn:
-        row = await conn.fetchrow("SELECT * FROM tables WHERE id = $1", UUID(table_id))
+        row = await conn.fetchrow("SELECT * FROM tables WHERE id = $1", tid)
         return _table_dict(row) if row else None
 
 

@@ -539,6 +539,12 @@ async def _admin_bcast_reply(update: Update, context: ContextTypes.DEFAULT_TYPE)
         return False
     msg = update.message
     text = msg.text.strip()
+    if len(text) > 3900:
+        await msg.reply_text(
+            "❌ متن پیام همگانی خیلی طولانیه؛ کوتاه‌ترش کن و دوباره بفرست.",
+            entities=_ents(
+                "❌ متن پیام همگانی خیلی طولانیه؛ کوتاه‌ترش کن و دوباره بفرست."))
+        return True
     chat_id = update.effective_chat.id
     user_id = int(update.effective_user.id)
     await rds.get_redis().delete(f"admin_bcast:{chat_id}:{user_id}")
@@ -610,7 +616,11 @@ async def _admin_ticket_reply(update: Update, context: ContextTypes.DEFAULT_TYPE
     chat_id = update.effective_chat.id
     user_id = int(update.effective_user.id)
     await rds.get_redis().delete(f"admin_ticket:{chat_id}:{user_id}")
-    ticket = await db.answer_ticket(int(state["ticket_id"]), user_id, msg.text.strip())
+    ticket_id = _parse_amount(str(state.get("ticket_id") or ""))
+    if ticket_id is None:
+        await msg.reply_text("این تیکت پیدا نشد.", entities=_ents("این تیکت پیدا نشد."))
+        return True
+    ticket = await db.answer_ticket(ticket_id, user_id, msg.text.strip())
     if ticket is None:
         await msg.reply_text("این تیکت قبلاً جواب داده یا بسته شده.", entities=_ents("این تیکت قبلاً جواب داده یا بسته شده."))
         return True
@@ -883,7 +893,6 @@ async def _show_bans(query) -> None:
 async def _on_admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE,
                              query, data: str) -> None:
     """Admin-panel button presses. Caller already checked _admin_allowed."""
-    """Admin-panel button presses. Caller already checked _admin_allowed."""
     chat_id = update.effective_chat.id
     user_id = int(update.effective_user.id)
 
@@ -897,6 +906,10 @@ async def _on_admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE,
         # «ثبت تراکنش <مبلغ>» because the Meowie guide panel text is
         # what reaches the bot, not the receipt. Owner approves in PV.
         parts = data.split(":")
+        if len(parts) < 5 or parts[2] not in ("ok", "no") \
+                or not parts[3].isdigit() or not parts[4].isdigit():
+            await query.answer("❌ درخواست نامعتبر", show_alert=True)
+            return
         action, target_id, dep_amount = parts[2], int(parts[3]), int(parts[4])
         key = parts[5] if len(parts) > 5 else ""
         done = await rds.get_redis().set(
@@ -2112,6 +2125,8 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
                         _panel_text, "445566778899"))
         _intent = await rds.get_redis().get(
             f"dep_intent:{msg.chat_id}:{user['telegram_id']}")
+        if _intent and not str(_intent).isdigit():
+            _intent = None
         if _intent and _entries and not any(
                 e["amount"] == int(_intent) and e["occurred_at"]
                 for e in _entries):
@@ -2165,7 +2180,7 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         if manual is None:
             _intent = await rds.get_redis().get(
                 f"dep_intent:{msg.chat_id}:{user['telegram_id']}")
-            if _intent:
+            if _intent and str(_intent).isdigit():
                 manual = int(_intent)
         if manual is not None and manual >= settings.min_entry:
             if _is_owner(int(user["telegram_id"])):
@@ -2180,6 +2195,10 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
                     tx_key=f"owner-manual:{msg.chat_id}:{msg.message_id}")
                 await rds.get_redis().delete(
                     f"dep_intent:{msg.chat_id}:{user['telegram_id']}")
+                if new_balance is None:
+                    err = "⚠️ این تراکنش قبلاً ثبت و شارژ شده."
+                    await msg.reply_text(err, entities=_ents(err))
+                    return
                 ok = ("✅ واریزت خودکار ثبت و شارژ شد 🪙\n"
                       f"💰 مبلغ واریز: {fmt(manual)} میو پوینت\n"
                       f"🪙 موجودی جدیدت: {fmt(new_balance)} میو پوینت")
@@ -2435,8 +2454,7 @@ def _menu_keyboard() -> InlineKeyboardMarkup:
         [_btn("🎰 چرخ شانس", "wheel:open", style="success", emoji="wheel")],
         [_btn("🎲 تاس", "game:dice", style="primary"), _btn("🎳 بولینگ", "game:bowling", style="success")],
         [_btn("🏀 بسکتبال", "game:basketball", style="success"), _btn("🎯 دارت", "game:dart", style="primary")],
-        [_btn("🪙 شیر یا خط", "game:coin", style="success", emoji="coin"),
-         _btn("🔒 میز خصوصی", "private:open", style="primary")],
+        [_btn("🪙 شیر یا خط", "game:coin", style="success", emoji="coin")],
         [_btn("🏦 بانک", "bank:open", style="primary", emoji="bank"), _btn("🧾 تاریخچه", "prof:history", style="success")],
         [_btn("👤 پروفایل", "prof:show", style="success"),
          _btn("📜 قوانین کازینو", "rules:show", style="primary")],
@@ -2614,7 +2632,8 @@ async def qamar_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
-    if query is None or update.effective_user is None:
+    if query is None or update.effective_user is None \
+            or query.message is None:
         return
     data = query.data or ""
     # Admin-panel buttons use the admin gate, not the player
@@ -2641,7 +2660,9 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         await query.answer()
         return
 
-    if await _rate_limited(user_id, f"cb:{data.split(':')[0]}"):
+    # Per exact button, not per prefix: joining a table must not
+    # block cancelling it (or any other button) for 2 seconds.
+    if await _rate_limited(user_id, f"cb:{data}"):
         await query.answer("⏳ یه لحظه صبر کن...")
         return
 
@@ -2676,33 +2697,6 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
             reply_markup=InlineKeyboardMarkup(
                 [[_btn("⬅️ برگرد", "prof:back", style="danger")]]),
             entities=_ents(services.RULES_TEXT))
-        return
-
-    if data == "private:open":
-        # میز خصوصی تو همون پنل (Saeed, 2026-12-14 ~23:38 Tehran:
-        # «میز خصوصی هم تو پنل بیاد و تو همون پنل کازینو انجام بشه
-        # و پنل جدید باز نشه») — reply رمز + مبلغ to this panel;
-        # amount formats 1m / ۱م / ۱۰۰۰۰۰۰ all parse.
-        await query.answer()
-        # راهنمای بازیکن با مثال (Saeed, 2026-12-15 ~00:03 Tehran:
-        # «وقتی میزنی رو میز خصوصی تو توضیحات اینم بنویس که مثلا
-        # 10m 1900 دارت برای راهنمای بازیکن»).
-        ptext = ("🔒 میز خصوصی با رمز\n\n"
-                 "در جواب همین پنل مبلغ، رمز و اسم بازی رو بفرست:\n"
-                 "10m 1900 دارت\n"
-                 "یعنی 10m مبلغه، 1900 رمزه و دارت اسم بازیه.\n"
-                 "بازی‌ها: چرخ شانس، تاس، بولینگ، بسکتبال، دارت، شیر یا خط\n"
-                 "مبلغ این‌جوری هم می‌شه: 10m یا ۱۰م یا 10000000\n"
-                 f"حداقل مبلغ: {fmt(settings.min_entry)} میوپوینت")
-        await query.edit_message_text(
-            ptext,
-            reply_markup=InlineKeyboardMarkup(
-                [[_btn("⬅️ برگرد", "prof:back", style="danger")]]),
-            entities=_ents(ptext))
-        await rds.get_redis().set(
-            f"private_setup:{chat_id}:{user_id}",
-            json.dumps({"panel_message_id": query.message.message_id}),
-            ex=settings.table_ttl_seconds)
         return
 
     # --- bank ---
@@ -3086,17 +3080,8 @@ async def _on_join(update: Update, context: ContextTypes.DEFAULT_TYPE,
                    user: dict, table_id: str, team: int | None = None) -> None:
     query = update.callback_query
     user_id = int(user["telegram_id"])
-    _pw = await rds.get_redis().get(f"table_pw:{table_id}")
-    _tbl = await db.get_table(table_id) if _pw else None
-    if _pw and _tbl and int(_tbl["creator_id"]) != user_id:
-        await rds.get_redis().set(
-            f"table_join_pw:{_tbl['chat_id']}:{user_id}",
-            json.dumps({"table_id": table_id, "team": team,
-                        "panel_message_id": _tbl.get("table_message_id")}),
-            ex=settings.table_ttl_seconds)
-        await query.answer(
-            "🔒 این میز خصوصیه؛ رمز رو در جواب پنل میز بفرست.",
-            show_alert=True)
+    if await db.get_table(table_id) is None:
+        await query.answer("❌ این میز دیگه وجود نداره.", show_alert=True)
         return
     async with rds.user_lock(user_id):
         ok, reason = await db.join_table(table_id, user_id, team)
@@ -3348,225 +3333,6 @@ async def _on_cancel(update: Update, context: ContextTypes.DEFAULT_TYPE,
 
 
 
-# --- میز خصوصی با رمز (Saeed, 2026-12-14) -------------------------------
-# «میز خصوصی <رمز> <مبلغ>» creates a wheel duel; password in Redis
-# (table_pw:{id}, table TTL). Non-creator join prompts for the
-# password as a reply to the table panel; correct password joins
-# via the normal join_table (deducts then, never before).
-
-async def _private_table_cmd(update, context, text: str) -> bool:
-    parts = text.split()
-    if len(parts) < 2 or parts[0] != "میز" or parts[1] != "خصوصی":
-        return False
-    user = await _ensure_user(update)
-    msg = update.message
-    if user is None or msg is None:
-        return True
-    if len(parts) != 4:
-        err = "میز خصوصی این‌جوری ساخته می‌شه:\nمیز خصوصی <رمز> <مبلغ>\nمثلاً: میز خصوصی 1234 10م"
-        await msg.reply_text(err, entities=_ents(err))
-        return True
-    password, amount = parts[2], _parse_coin_amount(parts[3])
-    if amount is None or amount < settings.min_entry:
-        err = _min_entry_text() + "\nمثلاً: میز خصوصی 1234 10م"
-        await msg.reply_text(err, entities=_ents(err))
-        return True
-    try:
-        table = await db.create_table(
-            msg.chat_id, int(user["telegram_id"]), "2", amount)
-    except ValueError:
-        text2 = _insufficient_text(int(user["balance"]))
-        await msg.reply_text(text2, reply_markup=_charge_keyboard(),
-                             entities=_ents(text2))
-        return True
-    await rds.get_redis().set(
-        f"table_pw:{table['id']}", password,
-        ex=settings.table_ttl_seconds + 60)
-    await _send_table(update, context, table)
-    note = "🔒 میز خصوصی ساخته شد؛ فقط کسی که رمز رو داره می‌تونه بشینه."
-    await msg.reply_text(note, entities=_ents(note))
-    return True
-
-
-_PRIVATE_GAMES = {
-    "چرخ شانس": "wheel", "چرخونه شانس": "wheel", "چرخ": "wheel",
-    "قمار": "wheel", "تاس": "dice", "بولینگ": "bowling",
-    "بسکتبال": "basketball", "دارت": "dart",
-    "شیر یا خط": "coin", "شیر و خط": "coin",
-}
-
-
-async def _private_typed_cmd(update, context, text: str) -> bool:
-    """«10m 1386 بولینگ» — private table for ANY game (Saeed,
-    2026-12-15 ~00:00 Tehran). Amount first, then password, then
-    game name; coin also takes شیر/خط after the game name."""
-    parts = text.strip().split()
-    if len(parts) < 3:
-        return False
-    amount = _parse_coin_amount(parts[0])
-    if amount is None:
-        return False
-    password = parts[1]
-    rest = " ".join(parts[2:])
-    coin_side = None
-    game = None
-    for name in sorted(_PRIVATE_GAMES, key=len, reverse=True):
-        if rest == name or rest.startswith(name + " "):
-            game = _PRIVATE_GAMES[name]
-            tail = rest[len(name):].strip()
-            if tail in ("شیر", "خط"):
-                coin_side = tail
-            elif tail:
-                return False
-            break
-    if game is None:
-        return False
-    if game == "coin" and coin_side is None:
-        coin_side = "شیر"
-    user = await _ensure_user(update)
-    msg = update.message
-    if user is None or msg is None:
-        return True
-    if amount < settings.min_entry:
-        err = _min_entry_text()
-        await msg.reply_text(err, entities=_ents(err))
-        return True
-    try:
-        table = await db.create_table(
-            msg.chat_id, int(user["telegram_id"]), "2", amount,
-            game=game, coin_side=coin_side)
-    except ValueError:
-        text2 = _insufficient_text(int(user["balance"]))
-        await msg.reply_text(text2, reply_markup=_charge_keyboard(),
-                             entities=_ents(text2))
-        return True
-    await rds.get_redis().set(
-        f"table_pw:{table['id']}", password,
-        ex=settings.table_ttl_seconds + 60)
-    await _send_table(update, context, table)
-    note = "🔒 میز خصوصی ساخته شد؛ فقط کسی که رمز رو داره می‌تونه بشینه."
-    await msg.reply_text(note, entities=_ents(note))
-    return True
-
-
-async def _private_setup_reply(update, context) -> bool:
-    """رمز + مبلغ reply to the private panel -> table in SAME panel."""
-    msg = update.message
-    if msg is None or msg.reply_to_message is None or not msg.text:
-        return False
-    user = await _ensure_user(update)
-    if user is None:
-        return False
-    chat_id = update.effective_chat.id
-    user_id = int(user["telegram_id"])
-    raw = await rds.get_redis().get(f"private_setup:{chat_id}:{user_id}")
-    if not raw:
-        return False
-    try:
-        state = json.loads(raw)
-    except ValueError:
-        return False
-    panel_id = state.get("panel_message_id")
-    if panel_id != msg.reply_to_message.message_id:
-        return False
-    parts = msg.text.strip().split()
-    game, coin_side = "wheel", None
-    if len(parts) >= 3 and _parse_coin_amount(parts[0]) is not None:
-        # Panel guide format (Saeed, 2026-12-15): «10m 1900 دارت»
-        # — amount, password, game name (coin: + شیر/خط).
-        amount, password = _parse_coin_amount(parts[0]), parts[1]
-        rest = " ".join(parts[2:])
-        for name in sorted(_PRIVATE_GAMES, key=len, reverse=True):
-            if rest == name or rest.startswith(name + " "):
-                game = _PRIVATE_GAMES[name]
-                tail = rest[len(name):].strip()
-                if tail in ("شیر", "خط"):
-                    coin_side = tail
-                elif tail:
-                    game = None
-                break
-        else:
-            game = None
-        if game is None:
-            err = ("این‌جوری بفرست: مبلغ رمز اسم بازی\n"
-                   "مثلاً: 10m 1900 دارت")
-            await msg.reply_text(err, entities=_ents(err))
-            return True
-        if game == "coin" and coin_side is None:
-            coin_side = "شیر"
-    elif len(parts) == 2:
-        # Legacy panel format: «1234 10m» (password, amount, wheel).
-        password, amount = parts[0], _parse_coin_amount(parts[1])
-    else:
-        err = ("این‌جوری بفرست: مبلغ رمز اسم بازی\n"
-               "مثلاً: 10m 1900 دارت")
-        await msg.reply_text(err, entities=_ents(err))
-        return True
-    if amount is None or amount < settings.min_entry:
-        err = _min_entry_text() + "\nمثلاً: 10m 1900 دارت"
-        await msg.reply_text(err, entities=_ents(err))
-        return True
-    await rds.get_redis().delete(f"private_setup:{chat_id}:{user_id}")
-    try:
-        table = await db.create_table(
-            chat_id, user_id, "2", amount, panel_message_id=panel_id,
-            game=game, coin_side=coin_side)
-    except ValueError:
-        text2 = _insufficient_text(int(user["balance"]))
-        await msg.reply_text(text2, reply_markup=_charge_keyboard(),
-                             entities=_ents(text2))
-        return True
-    await rds.get_redis().set(
-        f"table_pw:{table['id']}", password,
-        ex=settings.table_ttl_seconds + 60)
-    await _send_table(update, context, table)
-    return True
-
-
-async def _private_password_reply(update, context) -> bool:
-    msg = update.message
-    if msg is None or msg.reply_to_message is None or not msg.text:
-        return False
-    user = await _ensure_user(update)
-    if user is None:
-        return False
-    chat_id = update.effective_chat.id
-    user_id = int(user["telegram_id"])
-    raw = await rds.get_redis().get(f"table_join_pw:{chat_id}:{user_id}")
-    if not raw:
-        return False
-    try:
-        state = json.loads(raw)
-    except ValueError:
-        return False
-    if state.get("panel_message_id") != msg.reply_to_message.message_id:
-        return False
-    table_id = state.get("table_id")
-    password = await rds.get_redis().get(f"table_pw:{table_id}")
-    if not password or msg.text.strip() != password:
-        err = "❌ رمز اشتباهه؛ مبلغی از حسابت کم نشد."
-        await msg.reply_text(err, entities=_ents(err))
-        return True
-    await rds.get_redis().delete(f"table_join_pw:{chat_id}:{user_id}")
-    async with rds.user_lock(user_id):
-        ok, reason = await db.join_table(table_id, user_id, state.get("team"))
-    if not ok:
-        if reason == "insufficient_balance":
-            text = _insufficient_text(int(user["balance"]))
-            await msg.reply_text(text, reply_markup=_charge_keyboard(),
-                                 entities=_ents(text))
-        else:
-            err = "❌ نشد بشینی سر این میز؛ شاید پر شده یا مهلتش تموم شده."
-            await msg.reply_text(err, entities=_ents(err))
-        return True
-    ok_text = "✅ رمز درسته، به میز خصوصی پیوستی!"
-    await msg.reply_text(ok_text, entities=_ents(ok_text))
-    table = await db.get_table(table_id)
-    if table:
-        await _refresh_table(context, table)
-    return True
-
-
 _LINK_RE = re.compile(
     r"(https?://|www\.|t\.me/|telegram\.me/|@[A-Za-z][A-Za-z0-9_]{4,})",
     re.IGNORECASE)
@@ -3725,6 +3491,25 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if msg is None or not msg.text:
         return
     text = msg.text.strip()
+    # Owner/group gate FIRST (audit 2026-12-15): the deposit-claim
+    # and register-account paths below used to run before it, so a
+    # forwarded panel / receipt reply in any other chat (or a
+    # stranger's private chat) could credit a balance. The admin
+    # panel and leaderboard triggers keep their own gates below.
+    if text not in ("پنل مدیریت", "لیدربرد") \
+            and not await _player_allowed(update):
+        return
+    # Banned users cannot deposit either (the forwarded-panel and
+    # receipt-claim paths run before the general ban gate below).
+    # Meowie's own receipt messages are exempt: auto-charge checks
+    # the payer, and a bot is never in banned_users.
+    if msg.from_user is not None and not msg.from_user.is_bot \
+            and await db.is_banned(int(msg.from_user.id)):
+        if not text.startswith("اصلاح موجودی") and (
+                text.startswith(("ثبت تراکنش", "ثبت حساب", "ثبت کارت")) \
+                or getattr(msg, "forward_origin", None) is not None):
+            await msg.reply_text(BANNED_TEXT, entities=_ents(BANNED_TEXT))
+            return
     if " ".join(text.split()).replace("ي", "ی").replace("ك", "ک") \
             in services.REGISTER_ACCOUNT_COMMANDS:
         await register_account_cmd(update, context)
@@ -3766,10 +3551,6 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                 str(_amt), ex=3600)
     if await _anti_spam(update, context):
         return
-    if await _private_setup_reply(update, context):
-        return
-    if await _private_password_reply(update, context):
-        return
     if await _admin_add_reply(update, context):
         return
     if await _admin_lookup_reply(update, context):
@@ -3793,7 +3574,7 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     _command_like = (
         _first in ("قمار", "کازینو", "موجودی", "بانک", "پروفایل", "پروف",
                    "تاریخچه", "تیکت", "تاس", "بولینگ", "بسکتبال", "دارت",
-                   "شیر", "ثبت", "انتقال", "میو", "میز")
+                   "شیر", "ثبت", "انتقال", "میو")
         or (msg.reply_to_message is not None
             and msg.reply_to_message.from_user is not None
             and msg.reply_to_message.from_user.is_bot))
@@ -3841,11 +3622,7 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         , entities=_ents("برای شروع میز قمار بنویس: قمار یا کازینو\n"
             "«میو کازینو» فقط اسم باته، دستور نیست."))
         return
-    if await _private_typed_cmd(update, context, text):
-        return
-    if text.startswith("میز خصوصی"):
-        await _private_table_cmd(update, context, text)
-    elif text in ("پروفایل", "پروف"):
+    if text in ("پروفایل", "پروف"):
         await profile_cmd(update, context)
     elif text in ("تاریخچه بانک", "تاریخچه واریز و برداشت", "تاریخچه واریز برداشت"):
         await history_cmd(update, context, bank_only=True)
