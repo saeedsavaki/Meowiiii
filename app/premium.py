@@ -37,6 +37,7 @@ _MAP: tuple[tuple[str, str], ...] = (
     ("✏️", "pencil"),
     ("✉️", "envelope"),
     ("⬅️", "arrow"),
+    ("➡️", "arrow_right"),
     ("⚠️", "warning"),
     ("‼️", "double_exclaim"),
     ("❗️", "exclaim"),
@@ -84,6 +85,7 @@ _MAP: tuple[tuple[str, str], ...] = (
     ("📥", "inbox"),
     ("❓", "question"),
     ("⬅", "arrow"),
+    ("➡", "arrow_right"),
     # Added 2026-12-14 evening with the config ids (Saeed: the
     # non-premium emojis in the bank-panel screenshot).
     ("🎲", "dice"),
@@ -126,6 +128,8 @@ _MAP: tuple[tuple[str, str], ...] = (
     ("▶️", "bullet"),
     ("✍", "rules"),
     ("▶", "bullet"),
+    ("➡️", "arrow_right"),
+    ("➡", "arrow_right"),
 )
 
 

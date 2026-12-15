@@ -303,6 +303,11 @@ class Settings:
     emoji_rules: str = os.getenv("EMOJI_RULES", "5911198059676574025")
     emoji_bullet: str = os.getenv("EMOJI_BULLET", "5893483071927230428")
     emoji_arrow: str = os.getenv("EMOJI_ARROW", "5845874566336880660")
+    # He sent the matching ➡️ in the same message (2026-12-15).
+    emoji_arrow_right: str = os.getenv(
+        "EMOJI_ARROW_RIGHT", "5843732253829503840")
+    # Saeed then sent the matching ➡️ pick too (same evening).
+    emoji_arrow_right: str = os.getenv("EMOJI_ARROW_RIGHT", "5843732253829503840")
 
 
 def premium_emoji_id(name: str) -> str | None:
