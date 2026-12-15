@@ -1,7 +1,7 @@
 """Welcome text + rules refresh (Saeed, 2026-12-15): admin panel
 sets the new-member welcome text (bot_settings welcome_text,
 {name} placeholder, empty = off); rules panel covers group locks,
-mute/ban and fake-charge ban."""
+fake-charge ban (locks/mute/ban removed 2026-12-15)."""
 import pathlib
 import unittest
 
@@ -31,7 +31,7 @@ class RulesRefresh(unittest.TestCase):
     def test_group_rules_section(self):
         self.assertIn("🔒 قوانین گروه", SERVICES)
         self.assertIn("شارژ جعلی = بن", SERVICES)
-        self.assertIn("قفل‌های گروه", SERVICES)
+        self.assertNotIn("قفل‌های گروه", SERVICES)
         self.assertIn("کمتر از مبلغ واریز نکنید", SERVICES)
 
 

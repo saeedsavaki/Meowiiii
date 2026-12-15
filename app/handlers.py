@@ -91,7 +91,7 @@ import secrets
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 
-from telegram import (ChatPermissions, CopyTextButton,
+from telegram import (CopyTextButton,
                       InlineKeyboardButton, InlineKeyboardMarkup, Update)
 from telegram.ext import ContextTypes
 
@@ -402,8 +402,7 @@ def _admin_keyboard(maintenance: bool) -> InlineKeyboardMarkup:
         [_btn("مسدودها", "admin:bans", style="danger"),
          _btn("⚙️ کارمزد برداشت", "admin:fees", style="primary")],
         [_btn("تیکت‌های پشتیبانی", "admin:tickets", style="success"),
-         _btn("🔒 قفل‌های گروه", "admin:locks", style="primary")],
-        [_btn("👋 متن خوش‌آمد", "admin:welcome", style="success")],
+         _btn("👋 متن خوش‌آمد", "admin:welcome", style="success")],
         [_btn(toggle, "admin:maint",
               style="success" if maintenance else "danger")],
         [_btn("🗑️ پاک‌کردن لاگ‌ها", "admin:cleanlogs", style="danger")],
@@ -868,35 +867,6 @@ async def _on_admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE,
     if data in ("admin:refresh", "admin:back"):
         await query.answer()
         await _show_panel()
-        return
-
-    if data == "admin:locks" or data.startswith("admin:lock:"):
-        # Group locks live ONLY in the admin/owner panel (Saeed,
-        # 2026-12-15: «اینا فقط تو پنل ادمین و مالک باشن») — caller
-        # already checked _admin_allowed. Text commands in the group
-        # No text commands for locks (Saeed, 2026-12-15:
-        # «اینارو حذف کن کلا») — panel only.
-        if data.startswith("admin:lock:"):
-            key = data.split(":")[-1]
-            if key not in _LOCKS:
-                await query.answer("❌ قفل نامعتبر", show_alert=True)
-                return
-            lock = await db.get_setting(f"lock_{key}") != "1"
-            if key == "group" and not await _apply_group_lock(
-                    context, settings.allowed_chat_id, lock):
-                await query.answer(
-                    "❌ نشد؛ بات باید ادمین گروه باشه و دسترسی "
-                    "«محدود کردن اعضا» رو داشته باشه.", show_alert=True)
-                return
-            await db.set_setting(f"lock_{key}", "1" if lock else "0")
-            await query.answer(
-                f"{'🔒' if lock else '🔓'} قفل {_LOCKS[key]} "
-                f"{'فعال شد' if lock else 'باز شد'}.")
-        text, keyboard = await _locks_panel()
-        await query.edit_message_text(
-            text, reply_markup=keyboard, entities=_ents(text))
-        if data == "admin:locks":
-            await query.answer()
         return
 
     if data == "admin:welcome":
@@ -3540,217 +3510,6 @@ async def _private_password_reply(update, context) -> bool:
     return True
 
 
-# --- group moderation (Saeed, 2026-12-14 ~23:18 Tehran) ------------------
-# «برای سکوت کردن کاربر در گروه کلمه سکوت و mute کار کنه و کاربر
-# سکوت بشه و نتونه چت بده در گروه / کلمه بن و ban کار کنن برای
-# مسدود کردن کاربر از گروه» — reply to the target's message.
-# Admins/owner only; bot must be group admin with restrict/ban
-# rights. Saeed 2026-12-14 ~23:26: commands renamed to
-# «سکوت میویی»/«mute meowie» and «بن میویی»/«ban meowie»
-# (undo: «رفع سکوت میویی»/«unmute meowie», «آنبن میویی»/
-# «unban meowie»). Optional duration after the command:
-# «سکوت میویی 10m» / «1h» / «1d». Ban also adds casino bot-ban.
-
-_MOD_RE = re.compile(
-    r"^(سکوت میویی|mute meowie|رفع سکوت میویی|unmute meowie|"
-    r"بن میویی|ban meowie|آنبن میویی|رفع بن میویی|unban meowie)"
-    r"(?:\s+(\d+)\s*(m|h|d|دقیقه|ساعت|روز))?$", re.IGNORECASE)
-
-
-async def _moderation_cmd(update: Update,
-                          context: ContextTypes.DEFAULT_TYPE) -> bool:
-    msg = update.message
-    if msg is None or not msg.text:
-        return False
-    m = _MOD_RE.match(msg.text.strip())
-    if not m:
-        return False
-    if not await _is_admin(int(update.effective_user.id)):
-        return False  # silent for non-admins
-    cmd = " ".join(m.group(1).lower().split())
-    target_msg = msg.reply_to_message
-    if target_msg is None or target_msg.from_user is None:
-        await msg.reply_text(
-            "روی پیام همون کاربر ریپلای بزن و بنویس: سکوت میویی / بن میویی",
-            entities=_ents("روی پیام همون کاربر ریپلای بزن و بنویس: سکوت میویی / بن میویی"))
-        return True
-    target = target_msg.from_user
-    if target.is_bot or await _is_admin(int(target.id)):
-        await msg.reply_text("❌ ادمین/بات رو نمی‌شه سکوت یا بن کرد.",
-                             entities=_ents("❌ ادمین/بات رو نمی‌شه سکوت یا بن کرد."))
-        return True
-    chat_id = msg.chat_id
-    name = target.first_name or str(target.id)
-    try:
-        if cmd in ("سکوت میویی", "mute meowie"):
-            until = None
-            if m.group(2):
-                mult = {"m": 60, "دقیقه": 60, "h": 3600, "ساعت": 3600,
-                        "d": 86400, "روز": 86400}[m.group(3).lower()]
-                until = int(datetime.now(timezone.utc).timestamp()) \
-                    + int(m.group(2)) * mult
-            await context.bot.restrict_chat_member(
-                chat_id, target.id,
-                permissions=ChatPermissions(can_send_messages=False),
-                until_date=until)
-            text = f"🔇 {name} سکوت شد؛ دیگه نمی‌تونه چت بده."
-            await msg.reply_text(text, entities=_ents(text))
-        elif cmd in ("رفع سکوت میویی", "unmute meowie"):
-            await context.bot.restrict_chat_member(
-                chat_id, target.id,
-                permissions=ChatPermissions(
-                    can_send_messages=True,
-                    can_send_audios=True, can_send_documents=True,
-                    can_send_photos=True, can_send_videos=True,
-                    can_send_video_notes=True,
-                    can_send_voice_notes=True, can_send_polls=True,
-                    can_send_other_messages=True,
-                    can_add_web_page_previews=True))
-            text = f"🔊 سکوت {name} برداشته شد."
-            await msg.reply_text(text, entities=_ents(text))
-        elif cmd in ("بن میویی", "ban meowie"):
-            await context.bot.ban_chat_member(chat_id, target.id)
-            await db.ban_user(int(target.id),
-                              int(update.effective_user.id), "group ban")
-            text = f"🚫 {name} از گروه بن شد."
-            await msg.reply_text(text, entities=_ents(text))
-        else:  # آنبن / رفع بن / unban
-            await context.bot.unban_chat_member(
-                chat_id, target.id, only_if_banned=True)
-            await db.unban_user(int(target.id))
-            text = f"✅ بن {name} برداشته شد."
-            await msg.reply_text(text, entities=_ents(text))
-    except Exception:
-        err = ("❌ نشد؛ بات باید ادمین گروه باشه و دسترسی "
-               "«محدود کردن اعضا» رو داشته باشه.")
-        await msg.reply_text(err, entities=_ents(err))
-    return True
-
-
-
-
-# --- group locks (Saeed, 2026-12-15) ---------------------------------------
-# «بستن چت همه و قفل گروه رو اضافه کن / قفل استیکر = بازکردن قفل
-# استیکر / قفل گیف / قفل عکس / قفل ویدیو / قفل فوروارد / قفل ویس /
-# — admin/owner only, allowed group only, panel only
-# (text lock commands removed 2026-12-15 at Saeed's request). Group lock uses Telegram chat permissions (non-admins
-# cannot send at all). Media/forward locks are enforced by deleting
-# the message (Telegram has no separate sticker-vs-gif or forward
-# permission), persisted in bot_settings so they survive restarts.
-# Admins/owner are exempt. Forwarded Meowie bank panels stay exempt
-# so deposit crediting keeps working while the forward lock is on.
-
-_LOCKS = {
-    "group": "گروه",
-    "sticker": "استیکر",
-    "gif": "گیف",
-    "photo": "عکس",
-    "video": "ویدیو",
-    "forward": "فوروارد",
-    "voice": "ویس",
-}
-
-async def _apply_group_lock(context, chat_id, lock: bool) -> bool:
-    """Set Telegram chat permissions for the group lock. False on error."""
-    try:
-        if lock:
-            perms = ChatPermissions(can_send_messages=False)
-        else:
-            perms = ChatPermissions(
-                can_send_messages=True, can_send_audios=True,
-                can_send_documents=True, can_send_photos=True,
-                can_send_videos=True, can_send_video_notes=True,
-                can_send_voice_notes=True, can_send_polls=True,
-                can_send_other_messages=True,
-                can_add_web_page_previews=True,
-                can_invite_users=True)
-        await context.bot.set_chat_permissions(chat_id, perms)
-        return True
-    except Exception:
-        return False
-
-
-async def _locks_panel() -> tuple[str, InlineKeyboardMarkup]:
-    """Admin/owner-only locks screen; toggles edit this panel in place."""
-    lines = ["🔒 قفل‌های گروه", "━━━━━━━━━━━━━━",
-             "فقط ادمین و مالک می‌تونن تغییرشون بدن.",
-             "فقط از همین پنل قابل تغییرن؛ دستور متنی ندارن.", ""]
-    rows = []
-    items = list(_LOCKS.items())
-    for i in range(0, len(items), 2):
-        row = []
-        for key, label in items[i:i + 2]:
-            locked = await db.get_setting(f"lock_{key}") == "1"
-            lines.append(f"{'🔒' if locked else '🔓'} قفل {label}: "
-                         f"{'بسته' if locked else 'باز'}")
-            row.append(_btn(
-                f"{'🔒' if locked else '🔓'} {label}",
-                f"admin:lock:{key}",
-                style="primary" if locked else "success"))
-        rows.append(row)
-    rows.append([_btn("⬅️ برگرد", "admin:back")])
-    return "\n".join(lines), InlineKeyboardMarkup(rows)
-
-
-async def on_lockable_media(update: Update,
-                            context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Delete locked sticker/gif/photo/video/forward/voice from non-admins."""
-    msg = update.effective_message
-    if msg is None or msg.from_user is None or msg.from_user.is_bot:
-        return
-    chat = update.effective_chat
-    if chat is None or getattr(chat, "type", None) == "private":
-        return
-    if settings.allowed_chat_id and int(chat.id) != settings.allowed_chat_id:
-        return
-    origin = getattr(msg, "forward_origin", None)
-    sender = getattr(origin, "sender_user", None) if origin else None
-    if sender is None:
-        sender = getattr(msg, "forward_from", None)
-    is_forward = origin is not None or sender is not None
-    # Meowie bank panel forwards = deposit flow; never delete those.
-    if is_forward and sender is not None and getattr(sender, "is_bot", False):
-        uname = (getattr(sender, "username", "") or "").lower()
-        if uname in settings.bank_bot_usernames:
-            if msg.text:
-                await on_text(update, context)
-            return
-    kinds = []
-    if is_forward:
-        kinds.append("forward")
-    if getattr(msg, "sticker", None):
-        kinds.append("sticker")
-    if getattr(msg, "animation", None):
-        kinds.append("gif")
-    if getattr(msg, "photo", None):
-        kinds.append("photo")
-    if getattr(msg, "video", None):
-        kinds.append("video")
-    if getattr(msg, "voice", None):
-        kinds.append("voice")
-    if not kinds:
-        if msg.text:
-            await on_text(update, context)
-        return
-    locked = False
-    for kind in kinds:
-        if await db.get_setting(f"lock_{kind}") == "1":
-            locked = True
-            break
-    if not locked:
-        if msg.text:
-            await on_text(update, context)
-        return
-    if await _is_admin(int(msg.from_user.id)):
-        if msg.text:
-            await on_text(update, context)
-        return
-    try:
-        await msg.delete()
-    except Exception:
-        pass
-
-
 _LINK_RE = re.compile(
     r"(https?://|www\.|t\.me/|telegram\.me/|@[A-Za-z][A-Za-z0-9_]{4,})",
     re.IGNORECASE)
@@ -3948,8 +3707,6 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             await rds.get_redis().set(
                 f"dep_intent:{msg.chat_id}:{update.effective_user.id}",
                 str(_amt), ex=3600)
-    if await _moderation_cmd(update, context):
-        return
     if await _anti_spam(update, context):
         return
     if await _private_setup_reply(update, context):
