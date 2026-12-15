@@ -234,6 +234,7 @@ REGISTER_TX_TEXT = (
 # typed by hand and NEVER shown in bot text (Saeed 2026-12-12
 # ~00:02): the player replies to the «بانک میویی» panel with one of
 # «ثبت حساب» / «ثبت حساب میویی» / «ثبت کارت میویی» and the bot reads
+# Bottom list uses premium 4/5/6 keycaps (Saeed 2026-12-15).
 # the number off that panel itself.
 CHANGE_ACCOUNT_GUIDE_TEXT = (
     "🏦 راهنمای تغییر حساب بانک میویی 🐱\n\n"
