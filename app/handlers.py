@@ -86,6 +86,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 import secrets
 from datetime import datetime, timezone
@@ -100,6 +101,8 @@ from .config import fmt, premium_emoji_id, settings
 from .premium import (code_entities, concept_for_button, premium_entities,
                       strip_leading_premium_emoji)
 from .wheel import ROUNDS_PER_PLAYER
+
+log = logging.getLogger("meowie-bot-casino")
 
 FA_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 
@@ -779,13 +782,46 @@ async def _admin_welcome_reply(update: Update,
     return True
 
 
+async def _send_welcome(context, chat_id, member) -> None:
+    """Send the welcome text once per join (Saeed, 2026-12-15).
+
+    Both join signals funnel here — the new_chat_members service
+    message AND the chat_member update (joining via invite/public
+    link does not always produce a service message, which is why a
+    join went unwelcomed) — so a Redis NX guard stops a double
+    welcome when both fire. Text from the admin panel
+    (bot_settings welcome_text); unset = DEFAULT_WELCOME_TEXT,
+    empty = off. {name} = the new member's first name."""
+    if member is None or getattr(member, "is_bot", False):
+        return
+    try:
+        fresh = await rds.get_redis().set(
+            f"welcomed:{chat_id}:{member.id}", "1", nx=True, ex=120)
+    except Exception:
+        fresh = True  # Redis down: welcome anyway, never stay silent
+    if not fresh:
+        return
+    current = await db.get_setting("welcome_text")
+    template = DEFAULT_WELCOME_TEXT if current is None else current
+    if not template:
+        return
+    text = template.replace("{name}", member.first_name or "رفیق")
+    try:
+        await context.bot.send_message(
+            chat_id=chat_id, text=text, entities=_ents(text))
+    except Exception:
+        # Premium entities must never swallow the welcome itself.
+        try:
+            await context.bot.send_message(
+                chat_id=chat_id, text=text, entities=None)
+        except Exception:
+            log.exception("welcome send failed chat=%s user=%s",
+                          chat_id, member.id)
+
+
 async def on_new_members(update: Update,
                          context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Welcome new members of the allowed group (Saeed, 2026-12-15).
-
-    Text comes from the admin panel (bot_settings welcome_text);
-    unset = DEFAULT_WELCOME_TEXT, empty = off. {name} is replaced
-    with the new member's first name. Bots are not welcomed."""
+    """Welcome via the new_chat_members service message."""
     msg = update.effective_message
     if msg is None or not msg.new_chat_members:
         return
@@ -794,19 +830,40 @@ async def on_new_members(update: Update,
         return
     if settings.allowed_chat_id and int(chat.id) != settings.allowed_chat_id:
         return
-    current = await db.get_setting("welcome_text")
-    template = DEFAULT_WELCOME_TEXT if current is None else current
-    if not template:
-        return
     for member in msg.new_chat_members:
-        if member.is_bot:
-            continue
-        text = template.replace("{name}", member.first_name or "رفیق")
-        try:
-            await context.bot.send_message(
-                chat_id=chat.id, text=text, entities=_ents(text))
-        except Exception:
-            pass
+        await _send_welcome(context, chat.id, member)
+
+
+async def on_chat_member(update: Update,
+                         context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Welcome via chat_member updates (Saeed, 2026-12-15).
+
+    Joining through an invite/public link may not create a
+    new_chat_members service message; Telegram still sends a
+    chat_member update to admin bots, so this is the reliable
+    join signal. Only a real not-member -> member transition
+    counts (promotions/restrictions of existing members don't)."""
+    cmu = update.chat_member
+    if cmu is None:
+        return
+    chat = cmu.chat
+    if chat is None or getattr(chat, "type", None) == "private":
+        return
+    if settings.allowed_chat_id and int(chat.id) != settings.allowed_chat_id:
+        return
+
+    def _is_member(cm) -> bool:
+        if cm is None:
+            return False
+        if cm.status in ("member", "administrator", "creator"):
+            return True
+        return cm.status == "restricted" and bool(
+            getattr(cm, "is_member", False))
+
+    if _is_member(cmu.old_chat_member) or not _is_member(
+            cmu.new_chat_member):
+        return
+    await _send_welcome(context, chat.id, cmu.new_chat_member.user)
 
 
 async def _show_bans(query) -> None:

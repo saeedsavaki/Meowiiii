@@ -26,6 +26,15 @@ class Welcome(unittest.TestCase):
         self.assertIn('db.get_setting("welcome_text")', HANDLERS)
         self.assertIn('replace("{name}"', HANDLERS)
 
+    def test_chat_member_join_path(self):
+        # Join via link may skip the service message (2026-12-15):
+        # chat_member updates must also welcome, deduped so the
+        # two signals never double-welcome.
+        self.assertIn("async def on_chat_member", HANDLERS)
+        self.assertIn("ChatMemberHandler", MAIN)
+        self.assertIn("handlers.on_chat_member", MAIN)
+        self.assertIn("welcomed:{chat_id}:{member.id}", HANDLERS)
+
 
 class RulesRefresh(unittest.TestCase):
     def test_group_rules_section(self):
