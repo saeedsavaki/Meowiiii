@@ -88,6 +88,15 @@ async def restore(path: str | Path) -> dict[str, int]:
                     f"SELECT setval(pg_get_serial_sequence('{table}', "
                     f"'{col}'), COALESCE((SELECT MAX({col}) FROM "
                     f"{table}), 1))")
+            # Withdrawal numbers come from their own sequence
+            # (withdraw_no_seq), not a serial column: without this,
+            # the first withdrawal after a restore reuses #1 even
+            # when restored rows already carry higher numbers
+            # (found in a real backup->restore round-trip test,
+            # 2026-12-15).
+            await conn.execute(
+                "SELECT setval('withdraw_no_seq', COALESCE("
+                "(SELECT MAX(withdraw_no) FROM transactions), 1))")
     finally:
         await conn.close()
     return inserted
