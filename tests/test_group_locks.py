@@ -1,7 +1,7 @@
-"""Group locks (Saeed, 2026-12-15): بستن چت همه / قفل گروه،
-قفل استیکر/گیف/عکس/ویدیو/فوروارد with بازکردن قفل … unlocks.
-Admin/owner only, allowed group only; forwarded Meowie bank
-panels stay exempt so deposit crediting keeps working.
+"""Group locks (Saeed, 2026-12-15): panel-only in admin/owner
+panel. Text lock commands were removed entirely the same day
+(«اینارو حذف کن کلا»). Forwarded Meowie bank panels stay exempt
+so deposit crediting keeps working.
 """
 import pathlib
 import unittest
@@ -12,14 +12,14 @@ MAIN = (APP / "main.py").read_text()
 
 
 class GroupLocks(unittest.TestCase):
-    def test_lock_commands(self):
+    def test_no_text_lock_commands_panel_only(self):
         for label in ("گروه", "استیکر", "گیف", "عکس", "ویدیو", "فوروارد", "ویس"):
             self.assertIn(f'"{label}"', HANDLERS)
-        self.assertIn('"بستن چت همه میویی": ("group", True)', HANDLERS)
-        self.assertIn('f"قفل {_label} میویی"', HANDLERS)
-        self.assertIn('f"بازکردن قفل {_label} میویی"', HANDLERS)
-        self.assertIn("async def _lock_cmd", HANDLERS)
-        self.assertIn("await _lock_cmd(update, context)", HANDLERS)
+        self.assertNotIn("_LOCK_CMD_MAP", HANDLERS)
+        self.assertNotIn("async def _lock_cmd", HANDLERS)
+        self.assertNotIn("بستن چت همه میویی", HANDLERS)
+        self.assertIn('"🔒 قفل‌های گروه", "admin:locks"', HANDLERS)
+        self.assertIn("async def _locks_panel", HANDLERS)
 
     def test_group_lock_permissions(self):
         self.assertIn("set_chat_permissions", HANDLERS)

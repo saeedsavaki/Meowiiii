@@ -874,7 +874,8 @@ async def _on_admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE,
         # Group locks live ONLY in the admin/owner panel (Saeed,
         # 2026-12-15: «اینا فقط تو پنل ادمین و مالک باشن») — caller
         # already checked _admin_allowed. Text commands in the group
-        # stay admin/owner-only too (see _lock_cmd).
+        # No text commands for locks (Saeed, 2026-12-15:
+        # «اینارو حذف کن کلا») — panel only.
         if data.startswith("admin:lock:"):
             key = data.split(":")[-1]
             if key not in _LOCKS:
@@ -3631,9 +3632,8 @@ async def _moderation_cmd(update: Update,
 # --- group locks (Saeed, 2026-12-15) ---------------------------------------
 # «بستن چت همه و قفل گروه رو اضافه کن / قفل استیکر = بازکردن قفل
 # استیکر / قفل گیف / قفل عکس / قفل ویدیو / قفل فوروارد / قفل ویس /
-# وقتی یکی
-# از اینارو تو گروه بنویسم اعمال بشه» — admin/owner only, allowed
-# group only. Group lock uses Telegram chat permissions (non-admins
+# — admin/owner only, allowed group only, panel only
+# (text lock commands removed 2026-12-15 at Saeed's request). Group lock uses Telegram chat permissions (non-admins
 # cannot send at all). Media/forward locks are enforced by deleting
 # the message (Telegram has no separate sticker-vs-gif or forward
 # permission), persisted in bot_settings so they survive restarts.
@@ -3649,28 +3649,6 @@ _LOCKS = {
     "forward": "فوروارد",
     "voice": "ویس",
 }
-
-_LOCK_CMD_MAP = {}
-# Saeed 2026-12-15: every lock command ends with «میویی»
-# (e.g. «قفل استیکر میویی») so it does not clash with other bots.
-for _key, _label in _LOCKS.items():
-    _LOCK_CMD_MAP[f"قفل {_label} میویی"] = (_key, True)
-    _LOCK_CMD_MAP[f"بازکردن قفل {_label} میویی"] = (_key, False)
-    _LOCK_CMD_MAP[f"باز کردن قفل {_label} میویی"] = (_key, False)
-    _LOCK_CMD_MAP[f"رفع قفل {_label} میویی"] = (_key, False)
-_LOCK_CMD_MAP.update({
-    "بستن چت همه میویی": ("group", True),
-    "بستن گروه میویی": ("group", True),
-    "بازکردن چت همه میویی": ("group", False),
-    "باز کردن چت همه میویی": ("group", False),
-    "بازکردن گروه میویی": ("group", False),
-    "باز کردن گروه میویی": ("group", False),
-})
-
-
-def _norm_cmd(text: str) -> str:
-    return " ".join(text.strip().split()).replace("ي", "ی").replace("ك", "ک")
-
 
 async def _apply_group_lock(context, chat_id, lock: bool) -> bool:
     """Set Telegram chat permissions for the group lock. False on error."""
@@ -3696,7 +3674,7 @@ async def _locks_panel() -> tuple[str, InlineKeyboardMarkup]:
     """Admin/owner-only locks screen; toggles edit this panel in place."""
     lines = ["🔒 قفل‌های گروه", "━━━━━━━━━━━━━━",
              "فقط ادمین و مالک می‌تونن تغییرشون بدن.",
-             "دستور متنی تو گروه هم کار می‌کنه: قفل استیکر میویی / بازکردن قفل استیکر میویی", ""]
+             "فقط از همین پنل قابل تغییرن؛ دستور متنی ندارن.", ""]
     rows = []
     items = list(_LOCKS.items())
     for i in range(0, len(items), 2):
@@ -3712,41 +3690,6 @@ async def _locks_panel() -> tuple[str, InlineKeyboardMarkup]:
         rows.append(row)
     rows.append([_btn("⬅️ برگرد", "admin:back")])
     return "\n".join(lines), InlineKeyboardMarkup(rows)
-
-
-async def _lock_cmd(update: Update,
-                    context: ContextTypes.DEFAULT_TYPE) -> bool:
-    msg = update.message
-    if msg is None or not msg.text:
-        return False
-    hit = _LOCK_CMD_MAP.get(_norm_cmd(msg.text))
-    if hit is None:
-        return False
-    chat = update.effective_chat
-    if chat is None or getattr(chat, "type", None) == "private":
-        return False
-    if settings.allowed_chat_id and int(chat.id) != settings.allowed_chat_id:
-        return False
-    if not await _is_admin(int(update.effective_user.id)):
-        return False  # silent for non-admins
-    key, lock = hit
-    label = _LOCKS[key]
-    if key == "group" and not await _apply_group_lock(context, chat.id, lock):
-        err = ("❌ نشد؛ بات باید ادمین گروه باشه و دسترسی "
-               "«محدود کردن اعضا» رو داشته باشه.")
-        await msg.reply_text(err, entities=_ents(err))
-        return True
-    await db.set_setting(f"lock_{key}", "1" if lock else "0")
-    if key == "group":
-        text = ("🔒 چت گروه بسته شد؛ فقط ادمین‌ها می‌تونن پیام بدن.\n"
-                "برای باز کردن: بازکردن قفل گروه میویی" if lock else
-                "🔓 قفل گروه باز شد؛ همه می‌تونن چت بدن.")
-    else:
-        text = (f"🔒 قفل {label} فعال شد؛ {label} غیرادمین حذف می‌شه.\n"
-                f"برای باز کردن: بازکردن قفل {label} میویی" if lock else
-                f"🔓 قفل {label} باز شد.")
-    await msg.reply_text(text, entities=_ents(text))
-    return True
 
 
 async def on_lockable_media(update: Update,
@@ -4005,8 +3948,6 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             await rds.get_redis().set(
                 f"dep_intent:{msg.chat_id}:{update.effective_user.id}",
                 str(_amt), ex=3600)
-    if await _lock_cmd(update, context):
-        return
     if await _moderation_cmd(update, context):
         return
     if await _anti_spam(update, context):
