@@ -3651,18 +3651,20 @@ _LOCKS = {
 }
 
 _LOCK_CMD_MAP = {}
+# Saeed 2026-12-15: every lock command ends with «میویی»
+# (e.g. «قفل استیکر میویی») so it does not clash with other bots.
 for _key, _label in _LOCKS.items():
-    _LOCK_CMD_MAP[f"قفل {_label}"] = (_key, True)
-    _LOCK_CMD_MAP[f"بازکردن قفل {_label}"] = (_key, False)
-    _LOCK_CMD_MAP[f"باز کردن قفل {_label}"] = (_key, False)
-    _LOCK_CMD_MAP[f"رفع قفل {_label}"] = (_key, False)
+    _LOCK_CMD_MAP[f"قفل {_label} میویی"] = (_key, True)
+    _LOCK_CMD_MAP[f"بازکردن قفل {_label} میویی"] = (_key, False)
+    _LOCK_CMD_MAP[f"باز کردن قفل {_label} میویی"] = (_key, False)
+    _LOCK_CMD_MAP[f"رفع قفل {_label} میویی"] = (_key, False)
 _LOCK_CMD_MAP.update({
-    "بستن چت همه": ("group", True),
-    "بستن گروه": ("group", True),
-    "بازکردن چت همه": ("group", False),
-    "باز کردن چت همه": ("group", False),
-    "بازکردن گروه": ("group", False),
-    "باز کردن گروه": ("group", False),
+    "بستن چت همه میویی": ("group", True),
+    "بستن گروه میویی": ("group", True),
+    "بازکردن چت همه میویی": ("group", False),
+    "باز کردن چت همه میویی": ("group", False),
+    "بازکردن گروه میویی": ("group", False),
+    "باز کردن گروه میویی": ("group", False),
 })
 
 
@@ -3694,7 +3696,7 @@ async def _locks_panel() -> tuple[str, InlineKeyboardMarkup]:
     """Admin/owner-only locks screen; toggles edit this panel in place."""
     lines = ["🔒 قفل‌های گروه", "━━━━━━━━━━━━━━",
              "فقط ادمین و مالک می‌تونن تغییرشون بدن.",
-             "دستور متنی تو گروه هم کار می‌کنه: قفل استیکر / بازکردن قفل استیکر", ""]
+             "دستور متنی تو گروه هم کار می‌کنه: قفل استیکر میویی / بازکردن قفل استیکر میویی", ""]
     rows = []
     items = list(_LOCKS.items())
     for i in range(0, len(items), 2):
@@ -3737,11 +3739,11 @@ async def _lock_cmd(update: Update,
     await db.set_setting(f"lock_{key}", "1" if lock else "0")
     if key == "group":
         text = ("🔒 چت گروه بسته شد؛ فقط ادمین‌ها می‌تونن پیام بدن.\n"
-                "برای باز کردن: بازکردن قفل گروه" if lock else
+                "برای باز کردن: بازکردن قفل گروه میویی" if lock else
                 "🔓 قفل گروه باز شد؛ همه می‌تونن چت بدن.")
     else:
         text = (f"🔒 قفل {label} فعال شد؛ {label} غیرادمین حذف می‌شه.\n"
-                f"برای باز کردن: بازکردن قفل {label}" if lock else
+                f"برای باز کردن: بازکردن قفل {label} میویی" if lock else
                 f"🔓 قفل {label} باز شد.")
     await msg.reply_text(text, entities=_ents(text))
     return True

@@ -15,8 +15,9 @@ class GroupLocks(unittest.TestCase):
     def test_lock_commands(self):
         for label in ("گروه", "استیکر", "گیف", "عکس", "ویدیو", "فوروارد", "ویس"):
             self.assertIn(f'"{label}"', HANDLERS)
-        self.assertIn('"بستن چت همه": ("group", True)', HANDLERS)
-        self.assertIn('f"بازکردن قفل {_label}"', HANDLERS)
+        self.assertIn('"بستن چت همه میویی": ("group", True)', HANDLERS)
+        self.assertIn('f"قفل {_label} میویی"', HANDLERS)
+        self.assertIn('f"بازکردن قفل {_label} میویی"', HANDLERS)
         self.assertIn("async def _lock_cmd", HANDLERS)
         self.assertIn("await _lock_cmd(update, context)", HANDLERS)
 
