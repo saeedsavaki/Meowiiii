@@ -138,6 +138,9 @@ _MAP: tuple[tuple[str, str], ...] = (
     # Saeed 2026-12-15 ~21:06: premium ➖ for the divider line
     # (was a box-drawing line, not an emoji).
     ("➖", "line"),
+    # Saeed 2026-12-15 ~21:10: premium 🔹 for the list bullets
+    # (was a plain •, not an emoji).
+    ("🔹", "dot"),
 )
 
 

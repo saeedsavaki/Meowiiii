@@ -324,6 +324,9 @@ class Settings:
     # Saeed 2026-12-15 ~21:06 Tehran sent premium ➖➖➖ «این برای
     # خط» — replaces the old divider line in every panel.
     emoji_line: str = os.getenv("EMOJI_LINE", "5301240299085906131")
+    # Saeed 2026-12-15 ~21:10 Tehran then sent premium 🔹 for the
+    # plain • list bullets in the panels.
+    emoji_dot: str = os.getenv("EMOJI_DOT", "5287664371319722275")
 
 
 def premium_emoji_id(name: str) -> str | None:

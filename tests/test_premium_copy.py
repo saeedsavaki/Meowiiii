@@ -101,6 +101,13 @@ class PremiumEntities(unittest.TestCase):
         self.assertEqual(concept_for_text("➖"), "line")
         for path in sorted(APP.glob("*.py")):
             self.assertNotIn("━", path.read_text(), path.name)
+        # Saeed then sent premium 🔹 for the plain • list bullets.
+        ents = premium_entities("🔹")
+        self.assertEqual([e.custom_emoji_id for e in ents],
+                         ["5287664371319722275"])
+        self.assertEqual(concept_for_text("🔹"), "dot")
+        for path in sorted(APP.glob("*.py")):
+            self.assertNotIn('"• ', path.read_text(), path.name)
 
     def test_concept_for_button_label(self):
         self.assertEqual(concept_for_text("🏆 برترین‌ها"), "trophy")

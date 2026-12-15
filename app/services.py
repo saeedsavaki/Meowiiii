@@ -325,7 +325,7 @@ def admin_list_text(admins: list[dict], owner_id: int) -> str:
     if not admins:
         lines.append("— ادمین دیگه‌ای نیست —")
     for a in admins:
-        lines.append(f"• {a['telegram_id']} (اضافه‌کننده: {a['added_by']})")
+        lines.append(f"🔹 {a['telegram_id']} (اضافه‌کننده: {a['added_by']})")
     lines.append("➖➖➖➖➖➖➖➖➖➖")
     lines.append("برای اضافه کردن، دکمه «➕ اضافه کردن ادمین» رو بزن و آیدی عددی تلگرام رو در جواب پیام بفرست.")
     return "\n".join(lines)
@@ -371,7 +371,7 @@ def admin_withdrawals_text(rows: list[dict], fee: str | None = None) -> str:
         no = r.get("withdraw_no")
         num = f"#{no} " if no is not None else ""
         lines.append(
-            f"• {num}کاربر {r['user_id']}: {fmt(-int(r['amount']))} میوپوینت — {mark}"
+            f"🔹 {num}کاربر {r['user_id']}: {fmt(-int(r['amount']))} میوپوینت — {mark}"
         )
     lines.append("➖➖➖➖➖➖➖➖➖➖")
     lines.append(f"💸 کارمزد برداشت: {fee_display(fee)}")
@@ -458,7 +458,7 @@ def admin_games_text(rows: list[dict]) -> str:
         winner = r.get("winner_name") or r.get("winner_username")
         winner = winner or (str(r["winner_id"]) if r.get("winner_id") else "—")
         lines.append(
-            f"• {mode_label(r['mode'])} | شرط {fmt(int(r['entry_amount']))}"
+            f"🔹 {mode_label(r['mode'])} | شرط {fmt(int(r['entry_amount']))}"
             f" | جایزه {fmt(int(r['prize']))} | برنده: {winner} | {when_s}"
         )
     lines.append("➖➖➖➖➖➖➖➖➖➖")
@@ -499,7 +499,7 @@ def admin_bans_text(rows: list[dict]) -> str:
     for r in rows:
         reason = f" — {r['reason']}" if r.get("reason") else ""
         lines.append(
-            f"• {r['telegram_id']} (توسط {r['banned_by']}){reason}"
+            f"🔹 {r['telegram_id']} (توسط {r['banned_by']}){reason}"
         )
     lines.append("➖➖➖➖➖➖➖➖➖➖")
     lines.append("برای مسدود کردن، دکمه «➕ مسدود کردن» رو بزن و آیدی رو در جواب پیام بفرست.")
