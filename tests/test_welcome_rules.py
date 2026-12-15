@@ -22,8 +22,8 @@ class Welcome(unittest.TestCase):
     def test_default_welcome_asks_start_in_pv_before_good_luck(self):
         # Saeed 2026-12-15: before «موفق باشی» tell newcomers to
         # start the bot in its PV before gambling.
-        self.assertIn("قبل قمار حتماً برید توی پیوی بات، بات رو استارت کنید. ممنون", HANDLERS)
-        self.assertLess(HANDLERS.index("قبل قمار حتماً"),
+        self.assertIn("قبل از قمار و استفاده از بات، حتماً توی پیوی بات رو استارت کنید", HANDLERS)
+        self.assertLess(HANDLERS.index("قبل از قمار و استفاده از بات"),
                         HANDLERS.index("موفق باشی"))
 
     def test_new_member_handler(self):
