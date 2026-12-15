@@ -130,6 +130,11 @@ _MAP: tuple[tuple[str, str], ...] = (
     ("▶", "bullet"),
     ("➡️", "arrow_right"),
     ("➡", "arrow_right"),
+    # Saeed 2026-12-15 ~20:47: premium grape/lemon for the
+    # slot-result symbols (the last plain ones).
+    ("🍇", "grape"),
+    ("🍋", "lemon"),
+    ("7️⃣", "seven"),
 )
 
 

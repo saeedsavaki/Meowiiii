@@ -82,7 +82,7 @@ class DepositReceipt(unittest.TestCase):
 class Wheel(unittest.TestCase):
     def test_decode_and_score(self):
         self.assertEqual(decode_slot(1), ("BAR", "BAR", "BAR"))
-        self.assertEqual(decode_slot(64), ("7", "7", "7"))
+        self.assertEqual(decode_slot(64), ("7️⃣", "7️⃣", "7️⃣"))
         self.assertEqual(score_for_value(57), 57)
         with self.assertRaises(ValueError):
             decode_slot(65)

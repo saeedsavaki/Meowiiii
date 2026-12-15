@@ -42,9 +42,9 @@ from __future__ import annotations
 # One spin per player; the three boxes are the three slot reels.
 ROUNDS_PER_PLAYER = 1
 
-SYMBOLS = ["BAR", "🍇", "🍋", "7"]
+SYMBOLS = ["BAR", "🍇", "🍋", "7️⃣"]
 # Display strength, highest first (for README / tie discussion only).
-SYMBOL_RANK = {"7": 4, "BAR": 3, "🍋": 2, "🍇": 1}
+SYMBOL_RANK = {"7️⃣": 4, "BAR": 3, "🍋": 2, "🍇": 1}
 
 
 def decode_slot(value: int) -> tuple[str, str, str]:

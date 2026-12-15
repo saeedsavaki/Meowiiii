@@ -308,6 +308,13 @@ class Settings:
         "EMOJI_ARROW_RIGHT", "5843732253829503840")
     # Saeed then sent the matching ➡️ pick too (same evening).
     emoji_arrow_right: str = os.getenv("EMOJI_ARROW_RIGHT", "5843732253829503840")
+    # Saeed 2026-12-15 ~20:47 Tehran sent the premium picks for
+    # the last plain slot-result symbols: 🍇 grape and 🍋 lemon
+    # («برای لیمو و انگور»).
+    emoji_grape: str = os.getenv("EMOJI_GRAPE", "5346099823743346885")
+    emoji_lemon: str = os.getenv("EMOJI_LEMON", "5219705713680463026")
+    # Saeed then sent premium 7️⃣ for the wheel score symbols.
+    emoji_seven: str = os.getenv("EMOJI_SEVEN", "5884468176091094657")
 
 
 def premium_emoji_id(name: str) -> str | None:

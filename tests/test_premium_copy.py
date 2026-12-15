@@ -77,6 +77,17 @@ class PremiumEntities(unittest.TestCase):
         self.assertIn("✉️ درخواست ثبت واریزت برای ادمین فرستاده شد",
                       handlers)
 
+    def test_grape_lemon_premium_picks_2026_12_15(self):
+        # Saeed sent premium 🍇/🍋 for the slot-result symbols.
+        ents = premium_entities("🍇🍋")
+        self.assertEqual([e.custom_emoji_id for e in ents],
+                         ["5346099823743346885", "5219705713680463026"])
+        self.assertEqual(concept_for_text("🍇"), "grape")
+        self.assertEqual(concept_for_text("🍋"), "lemon")
+        ents = premium_entities("7️⃣")
+        self.assertEqual([e.custom_emoji_id for e in ents],
+                         ["5884468176091094657"])
+
     def test_concept_for_button_label(self):
         self.assertEqual(concept_for_text("🏆 برترین‌ها"), "trophy")
         self.assertIsNone(concept_for_text("کپی شماره حساب واسطه"))
