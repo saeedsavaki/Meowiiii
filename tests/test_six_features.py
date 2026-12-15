@@ -1,5 +1,5 @@
 """Six features (Saeed, 2026-12-14 ~23:29 Tehran, msgs 1649/1650):
-شارژ سریع، اعلان میز بزرگ، آمار هر بازی در
+شارژ سریع، میز خصوصی با رمز، اعلان میز بزرگ، آمار هر بازی در
 پروفایل، ضداسپم، گزارش روزانه. (Tournament was not requested.)
 """
 import pathlib
@@ -17,12 +17,11 @@ class SixFeatures(unittest.TestCase):
         self.assertIn("_charge_keyboard", HANDLERS)
         self.assertIn('"💰 شارژ سریع", "bank:open"', HANDLERS)
 
-    def test_private_table_removed(self):
-        # Saeed, 2026-12-15: «میز خصوصی رو فراموش کن» — removed fully.
-        self.assertNotIn("میز خصوصی", HANDLERS)
-        self.assertNotIn("table_pw:", HANDLERS)
-        self.assertNotIn("_private_password_reply", HANDLERS)
-        self.assertNotIn("private:open", HANDLERS)
+    def test_private_table_password(self):
+        self.assertIn("میز خصوصی", HANDLERS)
+        self.assertIn("table_pw:", HANDLERS)
+        self.assertIn("_private_password_reply", HANDLERS)
+        self.assertIn("رمز اشتباهه؛ مبلغی از حسابت کم نشد", HANDLERS)
 
     def test_big_table_announcement(self):
         self.assertIn("_announce_big_table", HANDLERS)
