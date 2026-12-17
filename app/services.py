@@ -212,10 +212,10 @@ def deposit_guide_text() -> str:
         "«تراکنش موفقیت آمیز بود» بیاد.\n"
         "5️⃣ دوباره توی گروه بنویس: بانک میویی و روی دکمه "
         "«تراکنش های اخیر» بزن.\n"
-        "6️⃣ پنل تراکنش‌های اخیر Meowie رو توی همین گروه "
+        "6️⃣ پنل تراکنش‌های اخیر بات Meowie رو توی همین گروه "
         "فوروارد کن؛ خودکار خونده و درجا شارژ می‌شی.\n\n"
         "❗ کارت‌به‌کارت رو فقط از حساب ثبت شده ات انجام بده.\n"
-        "❗ اگه شارژ نشدی، روی پنل ریپلای بزن و بنویس، برای مثال: "
+        "❗ اگه شارژ نشدی، روی پنلی که فوروارد زدی تو گروه ریپلای بزن و بنویس، برای مثال: "
         "ثبت تراکنش 5m تا ادمین بررسی کنه."
     )
 
@@ -524,15 +524,39 @@ LEADERBOARD_TEXT = (
 
 
 def _lb_lines(title: str, rows: list[dict], value) -> str:
-    """Shared top-10 renderer: 🥇🥈🥉 for the first three, then 4. ..."""
-    lines = [title, "➖➖➖➖➖➖➖➖➖➖"]
+    """Shared top-10 renderer for all 4 leaderboard categories.
+
+    Layout (Saeed, 2026-12-17): people are spaced apart with a blank
+    line between entries instead of being packed together, and every
+    name sits on the same side in the same column whether it is
+    Persian or English. Two bidi controls make that hold in Telegram:
+    a leading RLM (U+200F) forces each line to be an RTL paragraph, so
+    the rank always starts at the right edge, and the name is wrapped
+    in FSI/PDI (U+2068/U+2069) so an English name is isolated inside
+    that RTL line instead of flipping the whole line to LTR (which
+    used to throw English names to the left and Persian ones to the
+    right). The amount goes on its own line under the name so long
+    names never collide with the numbers. Bidi controls / newlines
+    inside a display name are stripped so a crafted name cannot break
+    the layout for everyone else.
+    """
+    rlm, fsi, pdi = "\u200f", "\u2068", "\u2069"
+    lines = [title, "➖➖➖➖➖➖➖➖➖➖", ""]
     if not rows:
         lines.append("— هنوز کسی نیست —")
     medals = ["🥇", "🥈", "🥉"]
     for i, r in enumerate(rows):
         medal = medals[i] if i < 3 else f"{i + 1}."
-        name = r.get("first_name") or r.get("username") or str(r["telegram_id"])
-        lines.append(f"{medal} {name}: {value(r)}")
+        raw = r.get("first_name") or r.get("username") or str(r["telegram_id"])
+        name = "".join(
+            ch for ch in str(raw)
+            if ch not in "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\u200e\u200f\r\n"
+        ).strip() or str(r["telegram_id"])
+        if i:
+            lines.append("")
+        lines.append(f"{rlm}{medal} {fsi}{name}{pdi}")
+        lines.append(f"{rlm}↳ {value(r)}")
+    lines.append("")
     lines.append("➖➖➖➖➖➖➖➖➖➖")
     return "\n".join(lines)
 
