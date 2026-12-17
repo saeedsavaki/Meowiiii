@@ -41,10 +41,10 @@ def transfer_fee(amount: int, fee_percent: int) -> int:
 
 
 def withdraw_fee_amount(fee_value: str | None, amount: int) -> int:
-    """Parse the stored withdrawal fee ("200000" or "1%") to coins.
+    """Parse the stored withdrawal fee ("250000" or "1%") to coins.
 
     The fee comes OUT of the requested amount: withdrawing 5,000,000
-    at the fixed 200,000 fee pays out 4,800,000 and credits 200,000
+    at the fixed 250,000 fee pays out 4,750,000 and credits 250,000
     to the owner. Capped at the amount itself; unparsable/empty = 0.
     """
     if not fee_value:

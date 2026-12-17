@@ -1044,7 +1044,7 @@ async def delete_setting(key: str) -> None:
 
 
 # --- withdrawal fee ------------------------------------------------------
-# Saeed, 2026-12-12: the withdrawal fee is FIXED at 200,000
+# Saeed, 2026-12-12: the withdrawal fee is FIXED at 250,000
 # میو پوینت (set ~00:20 Tehran, default in config). It is stored
 # as a RAW STRING as Saeed confirms it (e.g. "50000" or "1%").
 # The admin-panel setting wins over the env var; when neither is

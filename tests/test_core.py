@@ -37,7 +37,7 @@ class Fees(unittest.TestCase):
         self.assertEqual(rules.transfer_fee(100, 0), 0)
 
     def test_withdraw_fee_fixed_and_percent(self):
-        self.assertEqual(rules.withdraw_fee_amount("200000", 5_000_000), 200_000)
+        self.assertEqual(rules.withdraw_fee_amount("250000", 5_000_000), 250_000)
         self.assertEqual(rules.withdraw_fee_amount("1%", 5_000_000), 50_000)
         self.assertEqual(rules.withdraw_fee_amount(None, 5_000_000), 0)
         self.assertEqual(rules.withdraw_fee_amount("junk", 5_000_000), 0)

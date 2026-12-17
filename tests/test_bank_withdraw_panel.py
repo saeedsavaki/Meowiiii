@@ -29,12 +29,12 @@ class WithdrawSamePanel(unittest.TestCase):
     @unittest.skipUnless(HAS_DEPS, "deps not installed")
     def test_withdraw_text_photo_layout(self):
         from app import services
-        txt = services.withdraw_text("100030009000", 0, "200000")
+        txt = services.withdraw_text("100030009000", 0, "250000")
         self.assertIn("برداشت میوپوینت", txt)
         self.assertIn("شماره حساب مقصد:\n100030009000", txt)
         self.assertIn("موجودی قابل برداشت: 0 میوپوینت", txt)
         self.assertIn("حداقل مبلغ برداشت: 5,000,000 میوپوینت", txt)
-        self.assertIn("کارمزد برداشت: 200,000 میوپوینت", txt)
+        self.assertIn("کارمزد برداشت: 250,000 میوپوینت", txt)
         self.assertIn("مبلغ برداشت رو در جواب همین پنل بفرست", txt)
         self.assertIn("ثبت نشده", services.withdraw_text(None, 0, None))
 

@@ -60,15 +60,16 @@ class Settings:
     # deducted from the sender).
     transfer_min: int = _int("TRANSFER_MIN", 1)
     transfer_fee_percent: int = _int("TRANSFER_FEE_PERCENT", 10)
-    # Withdrawal fee: Saeed set it on 2026-12-12 ~00:20 Tehran —
-    # FIXED at 200,000 میو پوینت for every withdrawal («کارمزد
+    # Withdrawal fee: Saeed set it 2026-12-12, corrected
+    # 2026-12-17 ~15:49 Tehran («۲۰۰ هزار نیست، 250,000 هست») —
+    # FIXED at 250,000 میو پوینت for every withdrawal («کارمزد
     # برداشت ثابته، تو کارمزد برداشت رو بزار ۲۰۰۰۰۰ میو پوینت»),
-    # so it defaults to "200000" here. The value is a raw string —
-    # a fixed amount in میو پوینت (e.g. "200000") or a percent
+    # so it defaults to "250000" here. The value is a raw string —
+    # a fixed amount in میو پوینت (e.g. "250000") or a percent
     # (e.g. "1%"). Settable two ways: env var here, or from the
     # /admin panel («⚙️ کارمزد برداشت») which stores it in
     # bot_settings (db.get_withdraw_fee) and wins over env.
-    withdraw_fee: str = os.getenv("WITHDRAW_FEE", "200000")
+    withdraw_fee: str = os.getenv("WITHDRAW_FEE", "250000")
     # Log guardian (Saeed, 2026-12-11 ~21:16 Tehran): a watchdog
     # auto-deletes old bot logs so the host's disk never fills up.
     # LOG_DIR is the bot's own log dir (./logs by default, mounted

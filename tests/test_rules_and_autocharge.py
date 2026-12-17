@@ -16,7 +16,7 @@ class RulesPanel(unittest.TestCase):
 
     def test_rules_cover_money(self):
         for frag in ("5,000,000", "10٪ کمیسیون", "90٪",
-                     "200,000", "ثبت تراکنش", "انتقال میو پوینت"):
+                     "250,000", "ثبت تراکنش", "انتقال میو پوینت"):
             self.assertIn(frag, SERVICES)
 
 

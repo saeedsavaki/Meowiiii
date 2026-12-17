@@ -81,7 +81,7 @@ RULES_TEXT = (
     "▶️ حداقل واریز و برداشت 5,000,000 میوپوینته؛ کمتر از مبلغ واریز نکنید.\n"
     "▶️ واریز: بانک میویی ⬅️ کارت به کارت میویی ⬅️ مبلغ و حساب واسطه ⬅️ تایید. بعد دوباره «بانک میویی» ⬅️ «تراکنش های اخیر» و پنلش رو توی گروه فوروارد کن تا درجا شارژ بشی.\n"
     "▶️ هر رسید فقط یک بار شارژ می‌شه و فقط پرداخت‌کننده می‌تونه ثبتش کنه.\n"
-    "▶️ برداشت موقع ثبت از حسابت کم می‌شه، کارمزدش 200,000 میوپوینته و بعد از بررسی ادمین پرداخت می‌شه؛ رد بشه مبلغ برمی‌گرده.\n"
+    "▶️ برداشت موقع ثبت از حسابت کم می‌شه، کارمزدش 250,000 میوپوینته و بعد از بررسی ادمین پرداخت می‌شه؛ رد بشه مبلغ برمی‌گرده.\n"
     "➖➖➖➖➖➖➖➖➖➖\n"
     "💸 انتقال\n"
     "▶️ روی پیام گیرنده ریپلای بزن و بنویس: انتقال میو پوینت 10م\n"
@@ -369,9 +369,9 @@ def admin_list_text(admins: list[dict], owner_id: int) -> str:
 def fee_display(value: str | None) -> str:
     """Show the withdrawal-fee value, or «تعیین نشده» while unset.
 
-    The withdrawal fee is fixed at 200,000 میو پوینت (Saeed,
+    The withdrawal fee is fixed at 250,000 میو پوینت (Saeed,
     2026-12-12 ~00:20 Tehran). A plain-digit value is
-    shown with thousands separators (200000 -> 200,000); a percent
+    shown with thousands separators (250000 -> 250,000); a percent
     like "1%" is shown as-is.
     """
     if not value or not value.strip():
@@ -754,6 +754,68 @@ async def table_text(table: dict) -> str:
                 "و فرستادن 🎰 یک بار چرخ را می‌چرخاند."
             )
     return "\n".join(lines).strip()
+
+
+_PLAIN_GAME_NAMES = {
+    "wheel": "گردونه شانس", "dice": "تاس", "bowling": "بولینگ",
+    "basketball": "بسکتبال", "dart": "دارت", "coin": "شیر یا خط",
+}
+_KEYCAPS = ["1️⃣", "2️⃣", "3️⃣", "4️⃣"]
+
+
+def result_text(table: dict, players: list[dict], names: dict[int, str],
+                winner_ids: list[int], amount_each: int,
+                commission: int, note: str | None = None) -> str:
+    """Finished-table result, layout per Saeed's photo 2026-12-17
+    ~15:47: «قمار جدید (گردونه شانس) با موفقیت ساخته شد 🎰 /
+    مبلغ ورودی / مبلغ دریافتی / حق واسطه», then each player
+    numbered with «امتیاز: N | نمادها», ending «👑 میوخلی که برنده
+    شد: …» / «پیشی نوب بازنده؛ …». Sent as a NEW message by the
+    caller so the result pops up («بالا بیاد») instead of only
+    editing the old panel. Empty winner_ids = tie (entries
+    refunded, nobody won/lost)."""
+    game = table.get("game") or "wheel"
+    lines = [
+        f"قمار جدید ({_PLAIN_GAME_NAMES.get(game, 'گردونه شانس')}) "
+        "با موفقیت ساخته شد 🎰",
+    ]
+    if note:
+        lines.append(note)
+    lines += [
+        "",
+        f"💰 مبلغ ورودی: {fmt(int(table['entry_amount']))} میوپوینت",
+    ]
+    if winner_ids:
+        each = " (برای هر برنده)" if len(winner_ids) > 1 else ""
+        lines += [
+            f"🏆 مبلغ دریافتی: {fmt(amount_each)} میوپوینت{each}",
+            f"💸 حق واسطه: {fmt(commission)} میوپوینت",
+        ]
+    else:
+        lines.append("⚖️ مساوی شد؛ مبلغ ورودی به همه بازیکنان برگشت.")
+    ordered = sorted(players, key=lambda p: int(p.get("slot") or 0))
+    for i, p in enumerate(ordered):
+        name = names.get(int(p["user_id"]), str(p["user_id"]))
+        keycap = _KEYCAPS[i] if i < len(_KEYCAPS) else f"{i + 1}."
+        lines += ["", f"{keycap} بازیکن: {name}"]
+        rounds = p.get("rounds") or []
+        symbols = ""
+        if rounds and isinstance(rounds[0], dict):
+            symbols = rounds[0].get("symbols_text") or ""
+        score = f"🐱 امتیاز: {p['total_score']}"
+        lines.append(f"{score} | {symbols}" if symbols else score)
+    if winner_ids:
+        winner_names = " و ".join(
+            names.get(int(uid), str(uid)) for uid in winner_ids)
+        loser_names = " و ".join(
+            names.get(int(p["user_id"]), str(p["user_id"]))
+            for p in ordered if int(p["user_id"]) not in winner_ids)
+        lines += [
+            "",
+            f"👑 میوخلی که برنده شد: {winner_names}",
+            f"💀 پیشی نوب بازنده؛ {loser_names}",
+        ]
+    return "\n".join(lines)
 
 
 # --- game flow ---------------------------------------------------------------

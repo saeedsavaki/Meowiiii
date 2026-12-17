@@ -3255,10 +3255,27 @@ async def on_slot_dice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         await _refresh_table(context, table)
 
 
+async def _announce_result(context: ContextTypes.DEFAULT_TYPE,
+                           table: dict, text: str) -> None:
+    """Finished result as a NEW message so it pops up in the group
+    («بالا بیاد», Saeed 2026-12-17 ~15:47, photo layout in
+    services.result_text). The old panel is still edited to its
+    finished state first (buttons gone); if the new message fails,
+    the result rides in that panel instead of being lost."""
+    fresh = await db.get_table(table["id"]) or table
+    await _refresh_table(context, fresh)
+    try:
+        await context.bot.send_message(
+            chat_id=table["chat_id"], text=text, entities=_ents(text))
+    except Exception:
+        await _refresh_table(context, fresh, extra_text=text)
+
+
 async def _finish_game(context: ContextTypes.DEFAULT_TYPE, table: dict,
                        players: list[dict], note: str | None = None) -> None:
     """Pay the winner(s) 90% of the pot (10% commission) and announce
-    IN THE SAME PANEL (edit of the table message, Saeed 2026-12-14).
+    the result as a new message (Saeed 2026-12-17; layout in
+    services.result_text).
 
     Winner = highest slot score (dice value 1-64). Tie: NO sudden
     death, NO re-spin — the entry amount is refunded to every
@@ -3268,64 +3285,29 @@ async def _finish_game(context: ContextTypes.DEFAULT_TYPE, table: dict,
     winners = decide_winner(players, table["mode"])
     is_full_tie = table["mode"] == "2v2" and len(winners) == len(players)
 
-    def _score_text(p: dict) -> str:
-        rounds = p["rounds"]
-        if rounds and isinstance(rounds[0], dict):
-            return (f"{p['total_score']} امتیاز "
-                    f"({rounds[0].get('symbols_text', '')})")
-        return f"{p['total_score']} امتیاز"
-
     if (len(winners) > 1 and table["mode"] != "2v2") or is_full_tie:
-        entry = int(table["entry_amount"])
         refunded = await db.refund_table_atomic(
             table["id"], "finished", ("playing",))
         if refunded is None:
             return  # already refunded/finished by a concurrent caller
-
-        all_names = await services._names([int(p["user_id"]) for p in players])
-        score_lines = "\n".join(
-            f"🔹 {all_names.get(int(p['user_id']), '?')}: {_score_text(p)}"
-            for p in players
-        )
-        ttext = (
-            "⚖️ مساوی!\n"
-            f"{score_lines}\n"
-            f"💰 مبلغ شرط ({fmt(entry)} میوپوینت) به همه بازیکنان برگشت."
-        )
-        if note:
-            ttext = f"{note}\n{ttext}"
-        await _refresh_table(context, await db.get_table(table["id"]),
-                             extra_text=ttext)
+        all_names = await services._names(
+            [int(p["user_id"]) for p in players])
+        await _announce_result(
+            context, table,
+            services.result_text(table, players, all_names, [], 0, 0,
+                                 note=note))
         return
     finished = await services.finish_table(table)
     if finished is None:
         return  # already paid by a concurrent caller — never pay twice
     winners, amount_each, commission = finished
     all_names = await services._names([int(p["user_id"]) for p in players])
-    winner_names = " و ".join(
-        all_names.get(int(w["user_id"]), "?") for w in winners
-    )
-    losers = [p for p in players if p not in winners]
-    loser_names = " و ".join(
-        all_names.get(int(p["user_id"]), "?") for p in losers
-    ) if losers else "—"
-
-    score_lines = "\n".join(
-        f"🔹 {all_names.get(int(p['user_id']), '?')}: {_score_text(p)}"
-        for p in players
-    )
-    wtext = (
-        f"👑 قهرمان میز: {winner_names}\n"
-        f"💀 بازنده: {loser_names}\n"
-        f"👑 جایزه: {fmt(amount_each)} میوپوینت برای هر برنده\n"
-        f"💼 کارمزد میز: {fmt(commission)} میوپوینت\n"
-        f"{score_lines}"
-    )
-    if note:
-        wtext = f"{note}\n{wtext}"
-    await _refresh_table(context, await db.get_table(table["id"]),
-                         extra_text=wtext)
-
+    await _announce_result(
+        context, table,
+        services.result_text(
+            table, players, all_names,
+            [int(w["user_id"]) for w in winners],
+            amount_each, commission, note=note))
 
 async def _on_cancel(update: Update, context: ContextTypes.DEFAULT_TYPE,
                      user: dict, table_id: str) -> None:
