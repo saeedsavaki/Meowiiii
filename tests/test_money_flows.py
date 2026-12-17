@@ -111,14 +111,14 @@ class WithdrawReply(unittest.IsolatedAsyncioTestCase):
              patch.object(handlers.rds, "get_redis",
                           return_value=fake_redis), \
              patch.object(db, "withdraw_deduct",
-                          AsyncMock(return_value=(15_000_000, 3, 200_000))):
+                          AsyncMock(return_value=(15_000_000, 3, 250_000))):
             handled = await handlers._bank_withdraw_reply(update, context)
         self.assertTrue(handled)
         # Player confirmation shows sequential number #3.
         self.assertIn("#3", msg.reply_text.call_args.args[0])
-        # Owner alert: net payable = 5,000,000 - 200,000 fee.
+        # Owner alert: net payable = 5,000,000 - 250,000 fee.
         note = context.bot.send_message.call_args.kwargs["text"]
-        self.assertIn("4,800,000", note)
+        self.assertIn("4,750,000", note)
         self.assertIn("123456789012", note)
 
 

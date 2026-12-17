@@ -60,16 +60,12 @@ class Settings:
     # deducted from the sender).
     transfer_min: int = _int("TRANSFER_MIN", 1)
     transfer_fee_percent: int = _int("TRANSFER_FEE_PERCENT", 10)
-    # Withdrawal fee: Saeed set it 2026-12-12, corrected
-    # 2026-12-17 ~15:49 Tehran («۲۰۰ هزار نیست، 250,000 هست») —
-    # FIXED at 250,000 میو پوینت for every withdrawal («کارمزد
-    # برداشت ثابته، تو کارمزد برداشت رو بزار ۲۰۰۰۰۰ میو پوینت»),
-    # so it defaults to "250000" here. The value is a raw string —
-    # a fixed amount in میو پوینت (e.g. "250000") or a percent
-    # (e.g. "1%"). Settable two ways: env var here, or from the
-    # /admin panel («⚙️ کارمزد برداشت») which stores it in
-    # bot_settings (db.get_withdraw_fee) and wins over env.
-    withdraw_fee: str = os.getenv("WITHDRAW_FEE", "250000")
+    # Withdrawal fee: FIXED at 250,000 میو پوینت for every
+    # withdrawal (Saeed, 2026-12-17 ~15:51 Tehran: the fee is
+    # 250,000 everywhere, no other value anywhere). Not settable
+    # via env or the admin panel — db.get_withdraw_fee and
+    # rules.withdraw_fee_amount enforce the same fixed value.
+    withdraw_fee: str = "250000"
     # Log guardian (Saeed, 2026-12-11 ~21:16 Tehran): a watchdog
     # auto-deletes old bot logs so the host's disk never fills up.
     # LOG_DIR is the bot's own log dir (./logs by default, mounted
@@ -188,7 +184,9 @@ class Settings:
     # (emoji_diamond removed 2026-12-14: coin replaced diamond everywhere.)
     emoji_fire: str = os.getenv("EMOJI_FIRE", "5424972470023104089")
     emoji_crown: str = os.getenv("EMOJI_CROWN", "5837050654811496370")
-    emoji_money: str = os.getenv("EMOJI_MONEY", "5224257782013769471")
+    # Saeed 2026-12-17 msg 2029 sent this exact premium 💲 as the
+    # money sticker (replaces 5224257782013769471).
+    emoji_money: str = os.getenv("EMOJI_MONEY", "5395490830955851404")
     emoji_swords: str = os.getenv("EMOJI_SWORDS", "5960625586995994541")
     # Coin 🪙 everywhere (buttons + texts, replacing the diamond).
     # Saeed 2026-12-14: «گفتم سکه میویی رو بزار» — the MeowieQ coin
@@ -203,7 +201,9 @@ class Settings:
     emoji_check: str = os.getenv("EMOJI_CHECK", "5830144944399981619")
     emoji_cross: str = os.getenv("EMOJI_CROSS", "5857415006022278161")
     emoji_trophy: str = os.getenv("EMOJI_TROPHY", "5873162413418750112")
-    emoji_bank: str = os.getenv("EMOJI_BANK", "5886285995229323603")
+    # Saeed 2026-12-17 msg 2036 sent this exact premium 🏦 as the
+    # bank sticker (replaces 5886285995229323603).
+    emoji_bank: str = os.getenv("EMOJI_BANK", "5859667780793539624")
     emoji_user: str = os.getenv("EMOJI_USER", "5843973755545590553")
     emoji_medal1: str = os.getenv("EMOJI_MEDAL1", "5832692422647226240")
     emoji_medal2: str = os.getenv("EMOJI_MEDAL2", "5834620746999012948")
@@ -291,7 +291,9 @@ class Settings:
     # list one is wired here.
     emoji_wave: str = os.getenv("EMOJI_WAVE", "5359595813578224654")
     emoji_pray: str = os.getenv("EMOJI_PRAY", "5981152945100562822")
-    emoji_lock: str = os.getenv("EMOJI_LOCK", "5818736497649524154")
+    # Saeed 2026-12-17 msg 2032 sent this exact premium 🗝 as the
+    # lock sticker (replaces 5818736497649524154).
+    emoji_lock: str = os.getenv("EMOJI_LOCK", "6012628067468451853")
     emoji_envelope: str = os.getenv("EMOJI_ENVELOPE", "5253742260054409879")
     emoji_chart: str = os.getenv("EMOJI_CHART", "6044084382174552276")
     emoji_prohibition: str = os.getenv("EMOJI_PROHIBITION", "5309915312685070670")
@@ -328,6 +330,26 @@ class Settings:
     # Saeed 2026-12-15 ~21:10 Tehran then sent premium 🔹 for the
     # plain • list bullets in the panels.
     emoji_dot: str = os.getenv("EMOJI_DOT", "5287664371319722275")
+    # Saeed 2026-12-17 sent exact premium picks: duel and team.
+    emoji_duel: str = os.getenv("EMOJI_DUEL", "5909260380886014884")
+    emoji_team: str = os.getenv("EMOJI_TEAM", "5904279000506704761")
+    # Saeed 2026-12-17 msgs 2020/2025 sent these exact premium
+    # stickers for the rules bullets («همه یه شکل و زشت هستن» /
+    # «از این استیکر ها استفاده کن»): rock hand, four symbol
+    # stickers (all with 🔡 fallback in his messages, so each gets
+    # a distinct fallback char in premium.py), and his crown.
+    emoji_rule_bullet1: str = os.getenv(
+        "EMOJI_RULE_BULLET1", "6037086549009506161")
+    emoji_rule_bullet2: str = os.getenv(
+        "EMOJI_RULE_BULLET2", "5823294866699853697")
+    emoji_rule_bullet3: str = os.getenv(
+        "EMOJI_RULE_BULLET3", "5821325761633591394")
+    emoji_rule_bullet4: str = os.getenv(
+        "EMOJI_RULE_BULLET4", "5823424033546313566")
+    emoji_rule_bullet5: str = os.getenv(
+        "EMOJI_RULE_BULLET5", "5821287283021587934")
+    emoji_rule_bullet6: str = os.getenv(
+        "EMOJI_RULE_BULLET6", "6039597777732773463")
 
 
 def premium_emoji_id(name: str) -> str | None:

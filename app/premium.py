@@ -52,6 +52,7 @@ _MAP: tuple[tuple[str, str], ...] = (
     ("👑", "crown"),
     ("💰", "money"),
     ("💸", "money"),
+    ("💲", "money"),
     # Coin replaces diamond everywhere (Saeed 2026-12-14).
     ("🪙", "coin"),
     ("✅", "check"),
@@ -118,6 +119,7 @@ _MAP: tuple[tuple[str, str], ...] = (
     ("👋", "wave"),
     ("🙏", "pray"),
     ("🔒", "lock"),
+    ("🗝", "lock"),
     ("📨", "envelope"),
     ("✉", "envelope"),
     ("📊", "chart"),
@@ -141,6 +143,19 @@ _MAP: tuple[tuple[str, str], ...] = (
     # Saeed 2026-12-15 ~21:10: premium 🔹 for the list bullets
     # (was a plain •, not an emoji).
     ("🔹", "dot"),
+    # Saeed 2026-12-17: duel / team premium picks.
+    ("🆚", "duel"),
+    ("🤝", "team"),
+    # Saeed 2026-12-17: his six rules-bullet stickers, rotating so
+    # they are not all the same shape. Four share the 🔡 fallback
+    # in his messages; distinct fallback chars here (🔡/🔠/🔢/🔣,
+    # 🫅 for his crown) let each carry its own custom_emoji_id.
+    ("🤘", "rule_bullet1"),
+    ("🔡", "rule_bullet2"),
+    ("🔠", "rule_bullet3"),
+    ("🔢", "rule_bullet4"),
+    ("🔣", "rule_bullet5"),
+    ("🫅", "rule_bullet6"),
 )
 
 
@@ -238,9 +253,22 @@ def code_entities(text: str, needles: tuple[str, ...]) -> list[MessageEntity]:
     return entities
 
 
+# Telegram renders at most 50 custom-emoji entities in one
+# message; any beyond that silently render as the plain fallback
+# emoji (Saeed 2026-12-17 profile screenshot: 67 entities, so the
+# tail of the last divider and every per-game sticker was plain).
+MAX_CUSTOM_EMOJI_ENTITIES = 50
+
+
 def premium_entities(text: str) -> list[MessageEntity]:
-    """Custom-emoji entities for ``text`` (``[]`` when none apply)."""
-    entities: list[MessageEntity] = []
+    """Custom-emoji entities for ``text`` (``[]`` when none apply).
+
+    Capped at Telegram's 50-entity limit: meaningful stickers get
+    priority and the decorative ➖ divider segments fill whatever
+    budget is left, so a long panel never loses its tail stickers
+    to divider characters.
+    """
+    tagged: list[tuple[str, MessageEntity]] = []
     i = 0
     # UTF-16 offset of each Python index, built once per call.
     utf16_offsets = [0] * (len(text) + 1)
@@ -256,12 +284,12 @@ def premium_entities(text: str) -> list[MessageEntity]:
             for j, concept in enumerate(("bar_b", "bar_a", "bar_r")):
                 emoji_id = premium_emoji_id(concept)
                 if emoji_id is not None:
-                    entities.append(MessageEntity(
+                    tagged.append((concept, MessageEntity(
                         type="custom_emoji",
                         offset=utf16_offsets[i + j],
                         length=1,
                         custom_emoji_id=emoji_id,
-                    ))
+                    )))
             i += 3
             continue
         for emoji, concept in _MAP:
@@ -273,16 +301,20 @@ def premium_entities(text: str) -> list[MessageEntity]:
                     # Validate: the slice must be exactly this emoji.
                     decoded = text[i:i + len(emoji)]
                     if decoded == emoji:
-                        entities.append(
-                            MessageEntity(
-                                type="custom_emoji",
-                                offset=offset,
-                                length=length,
-                                custom_emoji_id=emoji_id,
-                            )
-                        )
+                        tagged.append((concept, MessageEntity(
+                            type="custom_emoji",
+                            offset=offset,
+                            length=length,
+                            custom_emoji_id=emoji_id,
+                        )))
                 i += len(emoji)
                 break
         else:
             i += 1
-    return entities
+    if len(tagged) <= MAX_CUSTOM_EMOJI_ENTITIES:
+        return [ent for _concept, ent in tagged]
+    stickers = [ent for concept, ent in tagged if concept != "line"]
+    lines = [ent for concept, ent in tagged if concept == "line"]
+    kept = stickers[:MAX_CUSTOM_EMOJI_ENTITIES]
+    kept += lines[:MAX_CUSTOM_EMOJI_ENTITIES - len(kept)]
+    return sorted(kept, key=lambda ent: ent.offset)

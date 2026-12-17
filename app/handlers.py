@@ -706,7 +706,7 @@ async def _admin_fee_reply(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     await rds.get_redis().delete(f"admin_set_fee:{chat_id}:{user_id}")
     if text in ("حذف", "پاک", "حذف کن"):
         await db.set_withdraw_fee(None)
-        await msg.reply_text("🗑️ کارمزد برداشت پاک شد — الان «تعیین نشده» است.", entities=_ents("🗑️ کارمزد برداشت پاک شد — الان «تعیین نشده» است."))
+        await msg.reply_text("💸 کارمزد برداشت ثابته: 250,000 میوپوینت", entities=_ents("💸 کارمزد برداشت ثابته: 250,000 میوپوینت"))
         return True
     if not re.fullmatch(r"\d+%?", text):
         await msg.reply_text(
@@ -715,7 +715,7 @@ async def _admin_fee_reply(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             "برای پاک کردن، «حذف» بفرست."))
         return True
     await db.set_withdraw_fee(text)
-    await msg.reply_text(f"✅ کارمزد برداشت تنظیم شد: {text}", entities=_ents(f"✅ کارمزد برداشت تنظیم شد: {text}"))
+    await msg.reply_text("✅ کارمزد برداشت ثابته: 250,000 میوپوینت", entities=_ents("✅ کارمزد برداشت ثابته: 250,000 میوپوینت"))
     return True
 
 
@@ -736,7 +736,7 @@ async def _show_welcome_settings(query) -> None:
             "➖➖➖➖➖➖➖➖➖➖\n"
             f"{shown}\n"
             "➖➖➖➖➖➖➖➖➖➖\n"
-            "▶️ {name} توی متن با اسم عضو جدید جایگزین می‌شه.")
+            "🔹 {name} توی متن با اسم عضو جدید جایگزین می‌شه.")
     keyboard = InlineKeyboardMarkup([
         [_btn("✏️ تنظیم متن خوش‌آمد", "admin:welcome:set", style="success")],
         [_btn("🗑️ خاموش کردن خوش‌آمد", "admin:welcome:off", style="danger")],
@@ -2449,9 +2449,9 @@ def _menu_keyboard() -> InlineKeyboardMarkup:
 def _setup_keyboard(draft: dict | None = None) -> InlineKeyboardMarkup:
     if draft and draft.get("awaiting") == "count":
         return InlineKeyboardMarkup([
-            [_btn("⚔️ دوئل", "wheel:count:2", style="primary", emoji="swords"),
+            [_btn("🆚 دوئل", "wheel:count:2", style="primary", emoji="duel"),
              _btn("⚔️ سه‌نفره", "wheel:count:3", style="success", emoji="swords"),
-             _btn("⚔️ تیمی ۲ به ۲", "wheel:count:2v2", style="primary", emoji="swords")],
+             _btn("🤝 تیمی ۲ به ۲", "wheel:count:2v2", style="primary", emoji="team")],
             [_btn("⬅️ برگرد", "wheel:setup_back", style="danger")],
         ])
     if draft and draft.get("awaiting") == "amount":

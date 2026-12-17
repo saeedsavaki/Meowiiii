@@ -82,6 +82,89 @@ class ResultPanel(unittest.TestCase):
         for ent in premium_entities(withdraw) + premium_entities(result):
             self.assertTrue(ent.custom_emoji_id)
 
+    def test_profile_panel_all_premium_within_telegram_cap(self):
+        # Saeed 2026-12-17 screenshot: per-game stats stickers and
+        # the tail of the last divider rendered plain. Cause:
+        # Telegram renders max 50 custom-emoji entities/message and
+        # the profile panel had ~67 (4 dividers x 10). Worst case
+        # (all 6 games played) must now fit, every emoji premium.
+        st = dict(first_name="x", telegram_id=1, balance=51_000_000,
+                  rank=1, bank_account="1", played=10, finished=5,
+                  wins=4, losses=1, wagered=59_000_000, won=36_000_000,
+                  biggest_win=9_000_000, deposits=85_000_000,
+                  deposit_count=12, withdrawn=0, withdraw_count=0,
+                  sent=40_000_000, received=0,
+                  per_game={g: (1, 1) for g in (
+                      "bowling", "coin", "dart", "dice", "wheel",
+                      "basketball")})
+        txt = services.profile_text(st)
+        ents = premium_entities(txt)
+        self.assertLessEqual(len(ents), 50)
+        # No emoji dropped: entities cover every mapped emoji char.
+        self.assertEqual(len(ents), 49)
+        raw = txt.encode("utf-16-le")
+        covered = [raw[e.offset * 2:(e.offset + e.length) * 2]
+                   .decode("utf-16-le") for e in ents]
+        self.assertEqual(covered.count("➖"), 20)
+        for game_emoji in ("🎳", "🪙", "🎯", "🎲", "🎰", "🏀"):
+            self.assertIn(game_emoji, covered)
+
+    def test_rules_panel_all_premium_within_telegram_cap(self):
+        # Saeed 2026-12-17 msgs 2020/2022: rules bullets were ugly
+        # identical red balls and tail lines/stickers plain (94
+        # entities > Telegram's 50 cap). Now 44, all premium.
+        txt = services.RULES_TEXT
+        self.assertNotIn("▶️", txt)
+        ents = premium_entities(txt)
+        self.assertEqual(len(ents), 44)
+        raw = txt.encode("utf-16-le")
+        covered = [raw[e.offset * 2:(e.offset + e.length) * 2]
+                   .decode("utf-16-le") for e in ents]
+        self.assertEqual(covered.count("➖"), 10)
+        # His six sent stickers rotate as bullets (msgs 2020/2025),
+        # each with its exact custom_emoji_id, none identical-run.
+        bullet_ids = [e.custom_emoji_id for e in ents
+                      if e.custom_emoji_id in {
+                          "6037086549009506161", "5823294866699853697",
+                          "5821325761633591394", "5823424033546313566",
+                          "5821287283021587934", "6039597777732773463"}]
+        self.assertEqual(len(bullet_ids), 22)
+        self.assertEqual(len(set(bullet_ids)), 6)
+        for sticker in ("✍️", "🎰", "🏆", "🎲", "🏦", "💸", "🔒"):
+            self.assertIn(sticker, covered)
+
+    def test_money_sticker_is_saeeds_sent_pick(self):
+        # Saeed 2026-12-17 msg 2029: «💲 اینم بزار برای استیکر پول».
+        for txt in ("💰", "💸", "💲"):
+            ents = premium_entities(txt)
+            self.assertEqual([e.custom_emoji_id for e in ents],
+                             ["5395490830955851404"])
+
+    def test_lock_sticker_is_saeeds_sent_pick(self):
+        # Saeed 2026-12-17 msg 2032: «🗝 اینم برای استیکر قفل».
+        for txt in ("🔒", "🗝"):
+            ents = premium_entities(txt)
+            self.assertEqual([e.custom_emoji_id for e in ents],
+                             ["6012628067468451853"])
+
+    def test_bank_sticker_is_saeeds_sent_pick(self):
+        # Saeed 2026-12-17 msg 2036: «🏦اینم‌برای استیکر بانک».
+        ents = premium_entities("🏦")
+        self.assertEqual([e.custom_emoji_id for e in ents],
+                         ["5859667780793539624"])
+
+    def test_premium_cap_prioritises_stickers_over_divider(self):
+        # Long panels (rules/history) exceed 50 entities: stickers
+        # must win the budget, divider segments fill the rest.
+        txt = "➖" * 60 + "👑🎲🎰"
+        ents = premium_entities(txt)
+        self.assertEqual(len(ents), 50)
+        raw = txt.encode("utf-16-le")
+        covered = [raw[e.offset * 2:(e.offset + e.length) * 2]
+                   .decode("utf-16-le") for e in ents]
+        self.assertEqual(covered[-3:], ["👑", "🎲", "🎰"])
+        self.assertEqual(covered.count("➖"), 47)
+
     def test_result_pops_up_as_new_message(self):
         seg = HANDLERS.split("async def _announce_result(")[1]
         seg = seg.split("async def _finish_game(")[0]

@@ -40,24 +40,19 @@ def transfer_fee(amount: int, fee_percent: int) -> int:
     return max(1, -(-amount * fee_percent // 100))
 
 
-def withdraw_fee_amount(fee_value: str | None, amount: int) -> int:
-    """Parse the stored withdrawal fee ("250000" or "1%") to coins.
+WITHDRAW_FEE = 250_000
 
-    The fee comes OUT of the requested amount: withdrawing 5,000,000
-    at the fixed 250,000 fee pays out 4,750,000 and credits 250,000
-    to the owner. Capped at the amount itself; unparsable/empty = 0.
+
+def withdraw_fee_amount(fee_value: str | None = None, amount: int = 0) -> int:
+    """The withdrawal fee is FIXED at 250,000 میو پوینت (Saeed,
+    2026-12-17: 250,000 everywhere, no other value anywhere).
+
+    Any stored/env/admin value is ignored so an old stored setting
+    can never resurface a different fee. The fee comes OUT of the
+    requested amount: withdrawing 5,000,000 pays out 4,750,000 and
+    credits 250,000 to the owner. Capped at the amount itself.
     """
-    if not fee_value:
-        return 0
-    value = str(fee_value).strip().translate(FA_DIGITS).replace(",", "")
-    try:
-        if value.endswith("%"):
-            fee = amount * int(value[:-1].strip()) // 100
-        else:
-            fee = int(value)
-    except ValueError:
-        return 0
-    return max(0, min(fee, amount))
+    return max(0, min(WITHDRAW_FEE, amount))
 
 
 def is_table_command(text: str) -> bool:

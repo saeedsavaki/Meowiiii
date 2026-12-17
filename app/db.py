@@ -1051,18 +1051,16 @@ async def delete_setting(key: str) -> None:
 # set (empty) the getter returns None and the bot shows
 # «تعیین نشده».
 
-async def get_withdraw_fee() -> str | None:
-    stored = await get_setting("withdraw_fee")
-    if stored:
-        return stored.strip() or None
-    return settings.withdraw_fee.strip() or None
+async def get_withdraw_fee() -> str:
+    # Fixed at 250,000 everywhere (Saeed, 2026-12-17): a stored
+    # bot_settings value or env var can never override it, so no
+    # other fee value can appear in any panel or deduction.
+    return "250000"
 
 
-async def set_withdraw_fee(value: str | None) -> None:
-    if value and value.strip():
-        await set_setting("withdraw_fee", value.strip())
-    else:
-        await delete_setting("withdraw_fee")
+async def set_withdraw_fee(value: str | None = None) -> None:
+    # Kept for the admin panel flow; always stores the fixed fee.
+    await set_setting("withdraw_fee", "250000")
 
 
 async def maintenance_on() -> bool:
@@ -1141,17 +1139,11 @@ async def review_withdrawal(tx_id: int, admin_id: int, approve: bool) -> dict | 
                 return None
             out = dict(row)
             if approve:
-                # The frozen withdrawal fee goes to the owner in the
-                # same transaction (2026-12-14) instead of vanishing;
-                # legacy rows without fee_amount use the current fee.
-                fee = row["fee_amount"]
-                if fee is None:
-                    stored = await conn.fetchval(
-                        "SELECT value FROM bot_settings WHERE key = 'withdraw_fee'")
-                    fee = rules.withdraw_fee_amount(
-                        (stored or settings.withdraw_fee or "").strip() or None,
-                        -int(row["amount"]))
-                fee = int(fee or 0)
+                # The withdrawal fee goes to the owner in the same
+                # transaction (2026-12-14) instead of vanishing. It
+                # is fixed at 250,000 everywhere (Saeed, 2026-12-17),
+                # even for rows frozen before that correction.
+                fee = rules.withdraw_fee_amount(None, -int(row["amount"]))
                 if fee > 0:
                     await conn.execute(
                         "INSERT INTO users (telegram_id, balance) VALUES ($1, 0)"
