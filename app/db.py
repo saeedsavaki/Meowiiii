@@ -1183,7 +1183,7 @@ async def top_players(limit: int = 10) -> list[dict]:
 # Trigger «لیدربرد» (bare — he first said «لیدربرد میویی», then
 # corrected it to bare «لیدربرد» at ~23:47). Four categories, all
 # top-10 by a different number:
-#   شکارچی‌های برد — most total winnings ('win' credits)
+#   شکارچی‌های برد — most wins (count of 'win' credits)
 #   پرقمارترین‌ها — most games played (table_players rows)
 #   میولدارها — richest by balance (top_players() above)
 #   دل‌گنده‌ها — biggest bettors: largest TOTAL entry volume
@@ -1192,7 +1192,8 @@ async def top_players(limit: int = 10) -> list[dict]:
 #     implies (the one who stakes the most overall).
 
 async def leaderboard_winners(limit: int = 10) -> list[dict]:
-    """Top winners by TOTAL winnings (sum of 'win' credits)."""
+    """Top winners by win COUNT (Saeed 2026-12-17, msg 2070);
+    total_won kept as tie-break / info."""
     async with pool().acquire() as conn:
         rows = await conn.fetch(
             """
@@ -1202,7 +1203,7 @@ async def leaderboard_winners(limit: int = 10) -> list[dict]:
             FROM users u
             JOIN transactions t ON t.user_id = u.telegram_id AND t.kind = 'win'
             GROUP BY u.telegram_id, u.username, u.first_name
-            ORDER BY total_won DESC LIMIT $1
+            ORDER BY wins DESC, total_won DESC LIMIT $1
             """,
             limit,
         )
@@ -1243,6 +1244,52 @@ async def leaderboard_whales(limit: int = 10) -> list[dict]:
             limit,
         )
         return [dict(r) for r in rows]
+
+
+# Saeed, 2026-12-17 (msg 2067): reference leaderboard ends with the
+# viewer's own «رتبه شما : N (مقدار)» line. Rank = 1 + how many
+# players are strictly ahead (ties share a rank). {} = not ranked
+# in that category yet (no wins / games / entries, or unknown user).
+_LB_RANK_SQL = {
+    "wins": """
+        WITH agg AS (
+            SELECT user_id, COUNT(*) AS v FROM transactions
+            WHERE kind = 'win' GROUP BY user_id)
+        SELECT v AS value,
+               (SELECT COUNT(*) + 1 FROM agg a2 WHERE a2.v > agg.v) AS rank
+        FROM agg WHERE user_id = $1""",
+    "games": """
+        WITH agg AS (
+            SELECT user_id, COUNT(*) AS v FROM table_players
+            GROUP BY user_id)
+        SELECT v AS value,
+               (SELECT COUNT(*) + 1 FROM agg a2 WHERE a2.v > agg.v) AS rank
+        FROM agg WHERE user_id = $1""",
+    "rich": """
+        SELECT balance AS value,
+               (SELECT COUNT(*) + 1 FROM users u2
+                WHERE u2.balance > users.balance) AS rank
+        FROM users WHERE telegram_id = $1""",
+    "whales": """
+        WITH agg AS (
+            SELECT user_id, SUM(-amount) AS v FROM transactions
+            WHERE kind = 'entry' GROUP BY user_id)
+        SELECT v AS value,
+               (SELECT COUNT(*) + 1 FROM agg a2 WHERE a2.v > agg.v) AS rank
+        FROM agg WHERE user_id = $1""",
+}
+
+
+async def leaderboard_rank(category: str, telegram_id: int) -> dict:
+    """{'rank': int, 'value': int} for one player, or {} if unranked."""
+    sql = _LB_RANK_SQL.get(category)
+    if sql is None:
+        return {}
+    async with pool().acquire() as conn:
+        row = await conn.fetchrow(sql, int(telegram_id))
+    if row is None:
+        return {}
+    return {"rank": int(row["rank"]), "value": int(row["value"])}
 
 
 async def recent_games(limit: int = 10) -> list[dict]:

@@ -1338,18 +1338,25 @@ async def _on_leaderboard_callback(update: Update, context: ContextTypes.DEFAULT
         )
         await query.answer()
         return
+    # Saeed, 2026-12-17 (msg 2067): bottom line is the viewer's own
+    # «رتبه شما : N (مقدار)», like the reference screenshot.
+    viewer = int(query.from_user.id)
     if data == "lb:wins":
         rows = await db.leaderboard_winners(limit=5)
-        text = services.leaderboard_winners_text(rows)
+        text = services.leaderboard_winners_text(
+            rows, me=await db.leaderboard_rank("wins", viewer))
     elif data == "lb:games":
         rows = await db.leaderboard_games(limit=5)
-        text = services.leaderboard_games_text(rows)
+        text = services.leaderboard_games_text(
+            rows, me=await db.leaderboard_rank("games", viewer))
     elif data == "lb:rich":
         rows = await db.top_players(limit=5)
-        text = services.leaderboard_rich_text(rows)
+        text = services.leaderboard_rich_text(
+            rows, me=await db.leaderboard_rank("rich", viewer))
     elif data == "lb:whales":
         rows = await db.leaderboard_whales(limit=5)
-        text = services.leaderboard_whales_text(rows)
+        text = services.leaderboard_whales_text(
+            rows, me=await db.leaderboard_rank("whales", viewer))
     else:
         await query.answer()
         return
