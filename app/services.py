@@ -236,6 +236,28 @@ def bank_text(bank_account: str | None = None,
         f"💰 موجودی حسابت: {bal} میو پوینت"
     )
 
+def withdraw_text(bank_account: str | None = None,
+                  balance: int | None = None,
+                  fee: str | None = None) -> str:
+    """«برداشت» panel (Saeed, 2026-12-17 photo: «اینم قسمت برداشت
+    رو اینطوری کن») — destination account, withdrawable balance,
+    minimum, then the reply prompt. The fee line stays (it is
+    really deducted) in the same style; the photo had none."""
+    account = bank_account or "ثبت نشده"
+    bal = fmt(int(balance)) if balance is not None else "0"
+    fee_txt = fee_display(fee)
+    if fee and fee.strip().isdigit():
+        fee_txt = f"{fee_txt} میوپوینت"
+    return (
+        "🐱 برداشت میوپوینت 🪙\n\n"
+        f"💳 شماره حساب مقصد:\n{account}\n"
+        f"💰 موجودی قابل برداشت: {bal} میوپوینت\n\n"
+        f"⚡ حداقل مبلغ برداشت: {fmt(settings.min_entry)} میوپوینت\n"
+        f"💸 کارمزد برداشت: {fee_txt}\n\n"
+        "❗ مبلغ برداشت رو در جواب همین پنل بفرست."
+    )
+
+
 REGISTER_TX_TEXT = (
     "✅ درخواست شما ثبت شد.\n"
     "در حال بررسی تراکنش‌ها..."

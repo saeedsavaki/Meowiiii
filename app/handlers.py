@@ -2740,16 +2740,18 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         # targets this same panel message id.
         await query.answer()
         fee = await db.get_withdraw_fee()
-        wtext = ("💸 برداشت 🪙\n\n"
-                 "مبلغ برداشت رو در جواب همین پیام بفرست.\n"
-                 f"حداقل برداشت: {fmt(settings.min_entry)} میوپوینت\n"
-                 f"💸 کارمزد برداشت: {services.fee_display(fee)}\n"
-                 f"موجودی حسابت: 💰 {fmt(int(user['balance']))}")
+        # Layout from Saeed's 2026-12-17 photo («اینم قسمت برداشت رو
+        # اینطوری کن»): مقصد / موجودی قابل برداشت / حداقل / prompt,
+        # red full-width «بازگشت». Account shown in bot text per his
+        # 2026-12-17 bank-panel decision.
+        wtext = services.withdraw_text(
+            user.get("bank_account"), int(user["balance"]), fee)
+        code = (str(user["bank_account"]),) if user.get("bank_account") else ()
         await query.edit_message_text(
             wtext,
             reply_markup=InlineKeyboardMarkup(
-                [[_btn("⬅️ برگرد", "bank:open", style="danger")]]),
-            entities=_ents(wtext))
+                [[_btn("بازگشت", "bank:open", style="danger")]]),
+            entities=_ents(wtext, code=code))
         await rds.get_redis().set(
             f"bank_withdraw:{chat_id}:{user_id}",
             json.dumps({"panel_message_id": query.message.message_id}),
