@@ -36,13 +36,13 @@ class LeaderboardLayout(unittest.TestCase):
         for fn in ALL:
             text = fn(ROWS)
             # Blank line between people: entries are not packed.
-            self.assertIn("\n\n\u200f🥈", text)
-            self.assertIn("\n\n\u200f🥉", text)
+            self.assertIn("\n\n\u200f2️⃣", text)
+            self.assertIn("\n\n\u200f3️⃣", text)
             # Every name line is an RTL paragraph (leading RLM) with the
             # name bidi-isolated, Persian and English alike.
-            self.assertIn("\u200f🥇 \u2068سعید ساواکی\u2069", text)
-            self.assertIn("\u200f🥈 \u2068John Smith\u2069", text)
-            self.assertIn("\u200f🥉 \u2068مریم\u2069", text)
+            self.assertIn("1️⃣ سلطان میوخل‌های کازینو : \u2068سعید ساواکی\u2069", text)
+            self.assertIn("2️⃣ پنجول‌طلایی میز : \u2068John Smith\u2069", text)
+            self.assertIn("3️⃣ میوخل همیشه‌بیدار : \u2068مریم\u2069", text)
             # Amount on its own line under the name.
             self.assertIn("\n\u200f↳ ", text)
 
@@ -51,6 +51,17 @@ class LeaderboardLayout(unittest.TestCase):
         text = services.leaderboard_rich_text(rows)
         self.assertIn("\u2068EvilName\u2069", text)
         self.assertNotIn("\u202e", text)
+
+    def test_top5_only_with_all_titles(self):
+        rows = [dict(ROWS[0], telegram_id=i, first_name=f"p{i}")
+                for i in range(1, 9)]
+        text = services.leaderboard_games_text(rows)
+        for title in ("سلطان میوخل‌های کازینو", "پنجول‌طلایی میز",
+                      "میوخل همیشه‌بیدار", "پیشی شب‌زنده‌دار",
+                      "بچه‌پیشی میزنشین"):
+            self.assertIn(title, text)
+        self.assertIn("پنجول‌زدن‌ها", text)
+        self.assertNotIn("p6", text)
 
     def test_empty(self):
         self.assertIn("هنوز کسی نیست", services.leaderboard_rich_text([]))

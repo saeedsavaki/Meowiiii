@@ -1,0 +1,25 @@
+"""Saeed 2026-12-17: bank panel shows player's own account number
+in the bot text (everyone may see it) + balance, واریز/برداشت side
+by side, full-width تغییر شماره حساب."""
+import importlib.util, pathlib, unittest
+HAS_DEPS = all(importlib.util.find_spec(m) for m in ("telegram","asyncpg","redis","dotenv"))
+HANDLERS = (pathlib.Path(__file__).parent.parent / "app" / "handlers.py").read_text()
+
+class BankPanel(unittest.TestCase):
+    @unittest.skipUnless(HAS_DEPS, 'deps not installed')
+    def test_account_and_balance_in_text(self):
+        from app import services
+        txt = services.bank_text("037663870937", 12_500_000)
+        self.assertIn("037663870937", txt)
+        self.assertIn("موجودی حسابت", txt)
+    @unittest.skipUnless(HAS_DEPS, 'deps not installed')
+    def test_unregistered(self):
+        from app import services
+        self.assertIn("ثبت نشده", services.bank_text(None, 0))
+    def test_buttons(self):
+        self.assertIn('_btn("💳 واریز", "bank:deposit"', HANDLERS)
+        self.assertIn('[_btn("🏦 تغییر شماره حساب", "bank:change_account"', HANDLERS)
+        self.assertNotIn("حساب من", HANDLERS)
+        self.assertIn('bank_text(user.get("bank_account")', HANDLERS)
+if __name__ == "__main__":
+    unittest.main()

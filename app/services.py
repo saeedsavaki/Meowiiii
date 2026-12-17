@@ -220,9 +220,21 @@ def deposit_guide_text() -> str:
     )
 
 
-def bank_text() -> str:
-    """«بانک» deposit guide (see deposit_guide_text)."""
-    return deposit_guide_text()
+def bank_text(bank_account: str | None = None,
+              balance: int | None = None) -> str:
+    """«بانک» panel (Saeed, 2026-12-17: player account number MUST
+    appear in the bot text, everyone may see it — reverses his
+    2026-12-12 no-account-number-in-bot-text rule). Compact like
+    the reference panel he sent: own account + balance; deposit
+    steps live behind the واریز button (deposit_guide_text)."""
+    account = bank_account or "ثبت نشده"
+    bal = fmt(int(balance)) if balance is not None else "0"
+    return (
+        "🏦 بانک کازینو 👑\n"
+        "➖➖➖➖➖➖➖➖➖➖\n"
+        f"💳 شماره حسابت: {account}\n"
+        f"💰 موجودی حسابت: {bal} میو پوینت"
+    )
 
 REGISTER_TX_TEXT = (
     "✅ درخواست شما ثبت شد.\n"
@@ -437,9 +449,10 @@ def admin_top_text(rows: list[dict]) -> str:
     lines = ["🏆 برترین بازیکن‌ها (بر اساس موجودی)", "➖➖➖➖➖➖➖➖➖➖"]
     if not rows:
         lines.append("— هنوز کاربری نیست —")
-    medals = ["🥇", "🥈", "🥉"]
-    for i, r in enumerate(rows):
-        medal = medals[i] if i < 3 else f"{i + 1}."
+    titles = ["سلطان میوخل‌های کازینو", "پنجول‌طلایی میز",
+              "میوخل همیشه‌بیدار", "پیشی شب‌زنده‌دار", "بچه‌پیشی میزنشین"]
+    ranks = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣"]
+    for i, r in enumerate(rows[:5]):
         name = r.get("first_name") or r.get("username") or str(r["telegram_id"])
         lines.append(
             f"{medal} {name} ({r['telegram_id']}): 💰 {fmt(int(r['balance']))}"
@@ -524,7 +537,12 @@ LEADERBOARD_TEXT = (
 
 
 def _lb_lines(title: str, rows: list[dict], value) -> str:
-    """Shared top-10 renderer for all 4 leaderboard categories.
+    """Shared top-5 renderer for all 4 leaderboard categories.
+
+    Saeed, 2026-12-17: 5 people only, rank titles exactly as in the
+    reference screenshot he sent (msg 1974): 1 سلطان میوخل‌های کازینو,
+    2 پنجول‌طلایی میز, 3 میوخل همیشه‌بیدار, 4 پیشی شب‌زنده‌دار,
+    5 بچه‌پیشی میزنشین — clean spacing between players.
 
     Layout (Saeed, 2026-12-17): people are spaced apart with a blank
     line between entries instead of being packed together, and every
@@ -544,9 +562,10 @@ def _lb_lines(title: str, rows: list[dict], value) -> str:
     lines = [title, "➖➖➖➖➖➖➖➖➖➖", ""]
     if not rows:
         lines.append("— هنوز کسی نیست —")
-    medals = ["🥇", "🥈", "🥉"]
-    for i, r in enumerate(rows):
-        medal = medals[i] if i < 3 else f"{i + 1}."
+    titles = ["سلطان میوخل‌های کازینو", "پنجول‌طلایی میز",
+              "میوخل همیشه‌بیدار", "پیشی شب‌زنده‌دار", "بچه‌پیشی میزنشین"]
+    ranks = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣"]
+    for i, r in enumerate(rows[:5]):
         raw = r.get("first_name") or r.get("username") or str(r["telegram_id"])
         name = "".join(
             ch for ch in str(raw)
@@ -554,7 +573,7 @@ def _lb_lines(title: str, rows: list[dict], value) -> str:
         ).strip() or str(r["telegram_id"])
         if i:
             lines.append("")
-        lines.append(f"{rlm}{medal} {fsi}{name}{pdi}")
+        lines.append(f"{rlm}{ranks[i]} {titles[i]} : {fsi}{name}{pdi}")
         lines.append(f"{rlm}↳ {value(r)}")
     lines.append("")
     lines.append("➖➖➖➖➖➖➖➖➖➖")
@@ -575,7 +594,7 @@ def leaderboard_games_text(rows: list[dict]) -> str:
     return _lb_lines(
         "🎰 پرقمارترین‌ها",
         rows,
-        lambda r: f"{r['games']} بازی",
+        lambda r: f"🐾 پنجول‌زدن‌ها : {fmt(int(r['games']))} بار",
     )
 
 

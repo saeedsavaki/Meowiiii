@@ -35,11 +35,11 @@ Message flow (group):
   بانک                 -> deposit guide («🪙 شارژ میو پوینت») with
                        the intermediary account (445566778899, not the
                        reference bot's 864932348810) + 💰 شارژ حساب /
-                       💸 برداشت / 🏦 حساب من / copy / back buttons.
+                       💸 برداشت / 🏦 تغییر شماره حساب / copy / back buttons.
                        شارژ shows the deposit steps; برداشت asks for an
                        amount (min 5,000,000) and DEDUCTS it from the
                        player's balance atomically, then registers the
-                       request for admin review. شماره حساب من asks
+                       request for admin review. تغییر شماره حساب asks
                        for the player's own account number (reply to the
                        prompt) and saves it via db.set_bank_account —
                        that is the registered account card-to-card must
@@ -1339,16 +1339,16 @@ async def _on_leaderboard_callback(update: Update, context: ContextTypes.DEFAULT
         await query.answer()
         return
     if data == "lb:wins":
-        rows = await db.leaderboard_winners()
+        rows = await db.leaderboard_winners(limit=5)
         text = services.leaderboard_winners_text(rows)
     elif data == "lb:games":
-        rows = await db.leaderboard_games()
+        rows = await db.leaderboard_games(limit=5)
         text = services.leaderboard_games_text(rows)
     elif data == "lb:rich":
-        rows = await db.top_players()
+        rows = await db.top_players(limit=5)
         text = services.leaderboard_rich_text(rows)
     elif data == "lb:whales":
-        rows = await db.leaderboard_whales()
+        rows = await db.leaderboard_whales(limit=5)
         text = services.leaderboard_whales_text(rows)
     else:
         await query.answer()
@@ -1728,9 +1728,9 @@ async def balance_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
 def _bank_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
-        [_btn("💰 شارژ حساب", "bank:deposit", style="success", emoji="money"),
+        [_btn("💳 واریز", "bank:deposit", style="success", emoji="money"),
          _btn("💸 برداشت", "bank:withdraw", style="primary", emoji="money")],
-        [_btn("🏦 حساب من", "bank:change_account", style="success")],
+        [_btn("🏦 تغییر شماره حساب", "bank:change_account", style="primary")],
         [_copy_btn("کپی شماره حساب واسطه", settings.bank_account_number, style="primary")],
         [_btn("⬅️ برگرد", "bank:back")],
     ])
@@ -1883,12 +1883,13 @@ async def _bank_change_account_reply(update: Update, context: ContextTypes.DEFAU
 
 async def bank_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """`بانک` — deposit guide from the 12:11 screenshot (Meo Love Casino)."""
-    await _ensure_user(update)
-    if update.message is None:
+    user = await _ensure_user(update)
+    if user is None or update.message is None:
         return
-    btext = services.bank_text()
+    btext = services.bank_text(user.get("bank_account"), int(user["balance"]))
+    code = (str(user["bank_account"]),) if user.get("bank_account") else ()
     await update.message.reply_text(
-        btext, reply_markup=_bank_keyboard(), entities=_ents(btext)
+        btext, reply_markup=_bank_keyboard(), entities=_ents(btext, code=code)
     )
 
 
@@ -2259,10 +2260,10 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         await msg.reply_text(
             "❌ این رسید به اسم/حساب تو نیست؛ فقط پرداخت‌کننده می‌تونه "
             "ثبتش کنه. اگه شماره حسابت رو ثبت نکردی، اول از «بانک» ⬅️ "
-            "«حساب من» ثبتش کن.", entities=_ents(
+            "«تغییر شماره حساب» ثبتش کن.", entities=_ents(
             "❌ این رسید به اسم/حساب تو نیست؛ فقط پرداخت‌کننده می‌تونه "
             "ثبتش کنه. اگه شماره حسابت رو ثبت نکردی، اول از «بانک» ⬅️ "
-            "«حساب من» ثبتش کن."))
+            "«تغییر شماره حساب» ثبتش کن."))
         return
     new_balance = await db.claim_deposit(
         int(user["telegram_id"]), msg.chat_id, receipt.message_id, amount,
@@ -2725,7 +2726,10 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         await query.answer()
         guide = services.deposit_guide_text()
         await query.edit_message_text(
-            guide, reply_markup=_bank_keyboard(),
+            guide, reply_markup=InlineKeyboardMarkup([
+                [_copy_btn("کپی شماره حساب واسطه", settings.bank_account_number, style="success")],
+                [_btn("⬅️ برگرد", "bank:open", style="danger")],
+            ]),
             entities=_ents(guide, code=(settings.bank_account_number,)))
         return
 
@@ -2772,9 +2776,11 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         # قمار بزار نیاز نداشته جدید باز کنم») — same panel edits
         # into the bank, «⬅️ برگرد» edits back to the menu.
         await query.answer()
-        btext = services.bank_text()
+        btext = services.bank_text(user.get("bank_account"), int(user["balance"]))
+        code = (str(user["bank_account"]),) if user.get("bank_account") else ()
         await query.edit_message_text(
-            btext, reply_markup=_bank_keyboard(), entities=_ents(btext))
+            btext, reply_markup=_bank_keyboard(),
+            entities=_ents(btext, code=code))
         return
 
     if data == "bank:back":
