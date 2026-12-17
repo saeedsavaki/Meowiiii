@@ -1,0 +1,57 @@
+"""Entry panel first (Saeed, 2026-12-17 ~16:14 Tehran, screenshot).
+
+Bare «قمار» / «کازینو» opens the «کازینو میویی» entry panel with
+ONE full-width button. The button is «🎮 همه بازی‌ها» (premium game
+icon), not just the slot wheel, and tapping it edits the same
+panel into the full menu. The «گردونه شانس» line is replaced by
+«🎮 همه بازی‌های کازینو» with the all-games sticker beside it.
+"""
+import importlib.util
+import pathlib
+import unittest
+
+HAS_DEPS = all(importlib.util.find_spec(m)
+               for m in ("telegram", "asyncpg", "redis", "dotenv"))
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+HANDLERS = (ROOT / "app" / "handlers.py").read_text()
+
+
+class EntryPanel(unittest.TestCase):
+    def test_bare_trigger_opens_entry_not_menu(self):
+        seg = HANDLERS.split("async def qamar_cmd")[1]
+        seg = seg.split("chat_id = update.effective_chat.id")[0]
+        self.assertIn("services.ENTRY_TEXT", seg)
+        self.assertIn("_entry_keyboard()", seg)
+        self.assertNotIn("_menu_keyboard()", seg)
+
+    def test_single_all_games_button(self):
+        seg = HANDLERS.split("def _entry_keyboard")[1]
+        seg = seg.split("def _menu_keyboard")[0]
+        self.assertIn('_btn("🎮 همه بازی‌ها", "menu:all"', seg)
+        self.assertIn('style="primary"', seg)
+        self.assertIn('emoji="game"', seg)
+        self.assertEqual(seg.count("_btn("), 1)
+
+    def test_all_games_edits_same_panel_into_menu(self):
+        seg = HANDLERS.split('if data == "menu:all":')[1]
+        seg = seg.split('if data == "rules:show":')[0]
+        self.assertIn("query.edit_message_text", seg)
+        self.assertIn("services.MENU_TEXT", seg)
+        self.assertIn("_menu_keyboard()", seg)
+        self.assertNotIn("send_message", seg)
+
+    @unittest.skipUnless(HAS_DEPS, "deps not installed")
+    def test_entry_text(self):
+        from app import services
+        txt = services.ENTRY_TEXT
+        self.assertIn("کازینو میویی", txt)
+        self.assertIn("لطفاً قمار مورد نظر را انتخاب کنید", txt)
+        self.assertIn("🎮 همه بازی‌های کازینو", txt)
+        self.assertNotIn("گردونه شانس", txt)
+        for game in ("چرخ شانس", "تاس", "بولینگ", "بسکتبال",
+                     "دارت", "شیر یا خط"):
+            self.assertIn(game, txt)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -355,7 +355,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "برای شروع میز قمار بنویس: قمار یا کازینو\n"
         "«میو کازینو» فقط اسم باته، دستور نیست.\n\n"
         "تو گروه بنویس:\n"
-        "🔹 `قمار` یا `کازینو` — ساخت میز چرخ شانس\n"
+        "🔹 `قمار` یا `کازینو` — باز کردن پنل کازینو و همه بازی‌ها\n"
         "🔹 `قمار 5000000` یا `قمار 10م` یا `قمار 10m` — میز دوئل با مبلغ شرط\n"
         "🔹 `قمار همه` — میز دوئل با کل حسابت\n"
         "🔹 حداقل مبلغ شرط: ۵٬۰۰۰٬۰۰۰ میوپوینت\n"
@@ -2433,6 +2433,17 @@ def _min_entry_text() -> str:
     return f"❌ حداقل مبلغ شرط {fmt(settings.min_entry)} میوپوینت است."
 
 
+def _entry_keyboard() -> InlineKeyboardMarkup:
+    # One full-width blue button like Saeed's screenshot, but
+    # «همه بازی‌ها» with the 🎮 premium game icon — not just the
+    # slot wheel (2026-12-17). Tapping it edits this same panel
+    # into the full menu (menu:all below).
+    return InlineKeyboardMarkup([
+        [_btn("🎮 همه بازی‌ها", "menu:all", style="primary",
+              emoji="game")],
+    ])
+
+
 def _menu_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
         [_btn("🎰 چرخ شانس", "wheel:open", style="success", emoji="wheel")],
@@ -2581,9 +2592,12 @@ async def qamar_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     text = msg.text.strip()
     parts = text.split()
     if len(parts) == 1:
+        # Entry panel first (Saeed 2026-12-17 screenshot): one
+        # «🎮 همه بازی‌ها» button; the full game menu appears in
+        # this same panel when it is tapped (menu:all).
         await msg.reply_text(
-            services.MENU_TEXT, reply_markup=_menu_keyboard(),
-            entities=_ents(services.MENU_TEXT))
+            services.ENTRY_TEXT, reply_markup=_entry_keyboard(),
+            entities=_ents(services.ENTRY_TEXT))
         return
     chat_id = update.effective_chat.id
     user_id = int(user["telegram_id"])
@@ -2667,6 +2681,17 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     # --- leaderboard (banned / maintenance already checked above) ---
     if data.startswith("lb:"):
         await _on_leaderboard_callback(update, context, query, data)
+        return
+
+    if data == "menu:all":
+        # «🎮 همه بازی‌ها» on the entry panel: edit the SAME panel
+        # into the full menu — every game plus private table,
+        # bank, history, profile and rules (Saeed 2026-12-17:
+        # «وقتی بزنه رو دکمه زیر بقیه بازی ها و چیزا واسش بیان»).
+        await query.answer()
+        await query.edit_message_text(
+            services.MENU_TEXT, reply_markup=_menu_keyboard(),
+            entities=_ents(services.MENU_TEXT))
         return
 
     if data == "rules:show":

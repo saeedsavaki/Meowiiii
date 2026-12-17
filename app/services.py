@@ -43,6 +43,27 @@ from .wheel import ROUNDS_PER_PLAYER, decide_winner, score_line, spin_result
 
 # --- texts (restyled, not screenshot copies) ---------------------------------
 
+# Entry panel (Saeed, 2026-12-17 ~16:14 Tehran, screenshot):
+# bare «قمار» / «کازینو» opens THIS panel first — «کازینو میویی» /
+# «لطفاً قمار مورد نظر را انتخاب کنید» with ONE full-width button
+# underneath. His changes to the screenshot: the button is not
+# just the slot wheel, it is «همه بازی‌ها» (🎮 premium game icon)
+# and tapping it edits this same panel into MENU_TEXT +
+# _menu_keyboard() (all games + private table/bank/history/
+# profile/rules); the «گردونه شانس» line is replaced by
+# «🎮 همه بازی‌های کازینو» with the all-games sticker beside it,
+# and the wheel-only player-limit/team lines are generalised to
+# the full game list so they are not wrong for the mini games.
+ENTRY_TEXT = (
+    "🐱 کازینو میویی 🎮\n"
+    "\n"
+    "❗ لطفاً قمار مورد نظر را انتخاب کنید 👇\n"
+    "\n"
+    "🎮 همه بازی‌های کازینو\n"
+    "┌ چرخ شانس، تاس، بولینگ، بسکتبال، دارت و شیر یا خط\n"
+    "└ بانک، پروفایل و قوانین هم توی همین پنله"
+)
+
 MENU_TEXT = (
     "🎰 چرخ شانس\n"
     "➖➖➖➖➖➖➖➖➖➖\n"
