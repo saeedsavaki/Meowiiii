@@ -41,6 +41,23 @@ from . import rules
 from .config import fmt, settings
 from .wheel import ROUNDS_PER_PLAYER, decide_winner, score_line, spin_result
 
+
+class MentionText(str):
+    """A panel text carrying [(display_name, telegram_id), ...] for
+    the player names inside it, in appearance order. handlers._ents
+    turns them into text_mention entities so every name is tappable
+    to that player's Telegram profile (Saeed 2026-12-17). Behaves
+    as a plain str everywhere else; concatenation drops the
+    mentions, so callers that join texts must re-wrap (see
+    handlers._refresh_table)."""
+
+    mentions: tuple = ()
+
+    def __new__(cls, text, mentions=()):
+        obj = super().__new__(cls, text)
+        obj.mentions = tuple(mentions)
+        return obj
+
 # --- texts (restyled, not screenshot copies) ---------------------------------
 
 # Entry panel (Saeed, 2026-12-17 ~16:14 Tehran, screenshot):
@@ -177,7 +194,7 @@ def profile_text(st: dict) -> str:
     # plain (Saeed 2026-12-17 screenshot). Two dividers + blank
     # lines keeps the worst case (all 6 games) at 49 entities:
     # every sticker AND both lines premium.
-    return (
+    return MentionText((
         f"👤 پروفایل {name} 🪙\n"
         "➖➖➖➖➖➖➖➖➖➖\n"
         f"💰 موجودی: {fmt(int(st['balance']))} میوپوینت\n"
@@ -195,7 +212,7 @@ def profile_text(st: dict) -> str:
         f"📤 انتقال داده: {fmt(st['sent'])} | 📥 انتقال گرفته: {fmt(st['received'])}"
         + (f"\n➖➖➖➖➖➖➖➖➖➖\n🎲 آمار هر بازی:{game_lines}"
            if game_lines else "")
-    )
+    ), [(name, st.get("telegram_id"))])
 
 
 def history_text(rows: list[dict], bank_only: bool = False) -> str:
@@ -224,10 +241,12 @@ def tickets_text(rows: list[dict]) -> str:
     if not rows:
         return "تیکت‌های پشتیبانی 🪙\n➖➖➖➖➖➖➖➖➖➖\nتیکت باز نداری. ✅"
     lines = ["تیکت‌های باز پشتیبانی 🪙", "➖➖➖➖➖➖➖➖➖➖"]
+    mentions = []
     for r in rows:
         name = r.get("first_name") or r.get("username") or str(r["user_id"])
+        mentions.append((name, r["user_id"]))
         lines.append(f"#{r['id']} 👤 {name} ({r['user_id']})\n{r['message']}")
-    return "\n".join(lines)
+    return MentionText("\n".join(lines), mentions)
 
 AMOUNT_PROMPT = (
     "مبلغ شرط رو با دکمه‌ها انتخاب کن 👇\n"
@@ -354,11 +373,12 @@ def transfer_usage_text() -> str:
 
 
 def transfer_done_text(recipient_name: str, amount: int, fee: int,
-                       total: int, new_balance: int) -> str:
+                       total: int, new_balance: int,
+                       recipient_id: int | None = None) -> str:
     """Transfer confirmation: recipient, amount, fee, total deducted
     from the sender, and the sender's new balance (screenshot shows
     the new sender balance too)."""
-    return (
+    return MentionText((
         "💸 انتقال انجام شد 🪙\n"
         "➖➖➖➖➖➖➖➖➖➖\n"
         f"👤 گیرنده: {recipient_name}\n"
@@ -367,7 +387,7 @@ def transfer_done_text(recipient_name: str, amount: int, fee: int,
         f"💸 مجموع کسر از حسابت: {fmt(total)} میوپوینت\n"
         "➖➖➖➖➖➖➖➖➖➖\n"
         f"حساب جدیدت: 💰 {fmt(new_balance)}"
-    )
+    ), [(recipient_name, recipient_id)])
 
 
 def admin_text(stats: dict, maintenance: bool, log_report: dict,
@@ -477,7 +497,7 @@ def owner_withdrawal_text(user: dict, amount: int, fee_amount: int,
     username = user.get("username")
     who = f"{name} (@{username})" if username else name
     account = user.get("bank_account") or "ثبت نشده ⚠️"
-    return (
+    return MentionText((
         f"💸 درخواست برداشت جدید #{withdraw_no}\n"
         "➖➖➖➖➖➖➖➖➖➖\n"
         f"👤 {who}\n"
@@ -490,7 +510,7 @@ def owner_withdrawal_text(user: dict, amount: int, fee_amount: int,
         "➖➖➖➖➖➖➖➖➖➖\n"
         "مبلغ از موجودیش کم شده؛ چک کن و دستی واریز کن.\n"
         "تایید/رد: پنل مدیریت ⬅️ برداشت‌های اخیر"
-    )
+    ), [(name, user.get("telegram_id"))])
 
 
 def admin_fee_text(fee: str | None) -> str:
@@ -516,13 +536,15 @@ def admin_top_text(rows: list[dict]) -> str:
     titles = ["سلطان میوخل‌های کازینو", "پنجول‌طلایی میز",
               "میوخل همیشه‌بیدار", "پیشی شب‌زنده‌دار", "بچه‌پیشی میزنشین"]
     ranks = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣"]
+    mentions = []
     for i, r in enumerate(rows[:5]):
         name = r.get("first_name") or r.get("username") or str(r["telegram_id"])
+        mentions.append((name, r["telegram_id"]))
         lines.append(
-            f"{medal} {name} ({r['telegram_id']}): 💰 {fmt(int(r['balance']))}"
+            f"{ranks[i]} {name} ({r['telegram_id']}): 💰 {fmt(int(r['balance']))}"
         )
     lines.append("➖➖➖➖➖➖➖➖➖➖")
-    return "\n".join(lines)
+    return MentionText("\n".join(lines), mentions)
 
 
 def admin_games_text(rows: list[dict]) -> str:
@@ -530,17 +552,20 @@ def admin_games_text(rows: list[dict]) -> str:
     lines = ["🎲 بازی‌های اخیر", "➖➖➖➖➖➖➖➖➖➖"]
     if not rows:
         lines.append("— هنوز بازی تموم‌شده‌ای نیست —")
+    mentions = []
     for r in rows:
         when = r["created_at"]
         when_s = str(when)[:16] if when is not None else "—"
         winner = r.get("winner_name") or r.get("winner_username")
         winner = winner or (str(r["winner_id"]) if r.get("winner_id") else "—")
+        if r.get("winner_id"):
+            mentions.append((winner, r["winner_id"]))
         lines.append(
             f"🔹 {mode_label(r['mode'])} | شرط {fmt(int(r['entry_amount']))}"
             f" | جایزه {fmt(int(r['prize']))} | برنده: {winner} | {when_s}"
         )
     lines.append("➖➖➖➖➖➖➖➖➖➖")
-    return "\n".join(lines)
+    return MentionText("\n".join(lines), mentions)
 
 
 def admin_user_text(stats: dict) -> str:
@@ -566,7 +591,7 @@ def admin_user_text(stats: dict) -> str:
         f"وضعیت: {'مسدود شده' if stats['banned'] else 'عادی'}",
         "➖➖➖➖➖➖➖➖➖➖",
     ]
-    return "\n".join(lines)
+    return MentionText("\n".join(lines), [(name, u["telegram_id"])])
 
 
 def admin_bans_text(rows: list[dict]) -> str:
@@ -631,6 +656,7 @@ def _lb_lines(title: str, rows: list[dict], value,
     titles = ["سلطان میوخل‌های کازینو", "پنجول‌طلایی میز",
               "میوخل همیشه‌بیدار", "پیشی شب‌زنده‌دار", "بچه‌پیشی میزنشین"]
     ranks = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣"]
+    mentions = []
     for i, r in enumerate(rows[:5]):
         raw = r.get("first_name") or r.get("username") or str(r["telegram_id"])
         name = "".join(
@@ -639,6 +665,7 @@ def _lb_lines(title: str, rows: list[dict], value,
         ).strip() or str(r["telegram_id"])
         if i:
             lines.append("")
+        mentions.append((name, r["telegram_id"]))
         lines.append(f"{rlm}{ranks[i]} {titles[i]} : {fsi}{name}{pdi}")
         # No ↳ arrow before the value (Saeed 2026-12-17, all 4
         # leaderboard categories).
@@ -661,7 +688,7 @@ def _lb_lines(title: str, rows: list[dict], value,
             lines.append(f"{rlm}{me_empty}")
         else:
             lines.append(f"{rlm}👤 رتبه شما : — (هنوز رکوردی نداری)")
-    return "\n".join(lines)
+    return MentionText("\n".join(lines), mentions)
 
 
 def leaderboard_winners_text(rows: list[dict], me: dict | None = None) -> str:
@@ -794,6 +821,7 @@ async def table_text(table: dict) -> str:
         "",
     ]
     by_slot = {int(p["slot"]): p for p in players}
+    mentions = []
     for i in range(need):
         # Players are shown by their SLOT, not list position: in 2v2
         # a team-2 joiner (slot 3) must not render as player 2 while
@@ -801,6 +829,7 @@ async def table_text(table: dict) -> str:
         p = by_slot.get(i + 1)
         if p is not None:
             name = names.get(int(p["user_id"]), str(p["user_id"]))
+            mentions.append((name, int(p["user_id"])))
             medal = "1️⃣" if i == 0 else "2️⃣" if i == 1 else "3️⃣" if i == 2 else "4️⃣"
             team = f" (تیم {p['team']})" if table["mode"] == "2v2" else ""
             lines.append(f"{medal} {name}{team} 🪙")
@@ -843,7 +872,7 @@ async def table_text(table: dict) -> str:
                 "🔥 بازی شروع شد! هر بازیکن با ریپلای کردن همین پیام "
                 "و فرستادن 🎰 یک بار چرخ را می‌چرخاند."
             )
-    return "\n".join(lines).strip()
+    return MentionText("\n".join(lines).strip(), mentions)
 
 
 _PLAIN_GAME_NAMES = {
@@ -884,8 +913,10 @@ def result_text(table: dict, players: list[dict], names: dict[int, str],
     else:
         lines.append("⚖️ مساوی شد؛ مبلغ ورودی به همه بازیکنان برگشت.")
     ordered = sorted(players, key=lambda p: int(p.get("slot") or 0))
+    mentions = []
     for i, p in enumerate(ordered):
         name = names.get(int(p["user_id"]), str(p["user_id"]))
+        mentions.append((name, int(p["user_id"])))
         keycap = _KEYCAPS[i] if i < len(_KEYCAPS) else f"{i + 1}."
         lines += ["", f"{keycap} بازیکن: {name}"]
         rounds = p.get("rounds") or []
@@ -900,12 +931,17 @@ def result_text(table: dict, players: list[dict], names: dict[int, str],
         loser_names = " و ".join(
             names.get(int(p["user_id"]), str(p["user_id"]))
             for p in ordered if int(p["user_id"]) not in winner_ids)
+        mentions += [(names.get(int(uid), str(uid)), int(uid))
+                     for uid in winner_ids]
+        mentions += [(names.get(int(p["user_id"]), str(p["user_id"])),
+                      int(p["user_id"]))
+                     for p in ordered if int(p["user_id"]) not in winner_ids]
         lines += [
             "",
             f"👑 میوخلی که برنده شد: {winner_names}",
             f"💀 پیشی نوب بازنده؛ {loser_names}",
         ]
-    return "\n".join(lines)
+    return MentionText("\n".join(lines), mentions)
 
 
 # --- game flow ---------------------------------------------------------------

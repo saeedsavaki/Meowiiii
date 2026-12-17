@@ -98,8 +98,8 @@ from telegram.ext import ContextTypes
 
 from . import db, logguard, redis_client as rds, rules, services
 from .config import fmt, premium_emoji_id, settings
-from .premium import (code_entities, concept_for_button, premium_entities,
-                      strip_leading_premium_emoji)
+from .premium import (code_entities, concept_for_button, mention_entities,
+                      premium_entities, strip_leading_premium_emoji)
 from .wheel import ROUNDS_PER_PLAYER
 
 log = logging.getLogger("meowie-bot-casino")
@@ -335,13 +335,14 @@ def _copy_btn(text: str, copy_text: str, style: str = "primary",
     return InlineKeyboardButton(text, **kwargs)
 
 
-def _ents(text: str, code: tuple[str, ...] = ()) -> list:
+def _ents(text: str, code: tuple[str, ...] = (), mentions=None) -> list:
     """Premium-emoji entities for a message text (``[]`` when none
     apply — see app/premium.py). Passed to every reply/send/edit of
     a main screen so its 🎰/🔥/👑/💰/⚔️ show as the premium emoji
     Saeed picked, with the unicode emoji as the fallback. ``code``
     substrings additionally get tap-to-copy code entities."""
-    return premium_entities(text) + code_entities(text, code)
+    return (premium_entities(text) + code_entities(text, code)
+            + mention_entities(text, mentions))
 
 
 # --- /start, /help -----------------------------------------------------------
@@ -521,7 +522,8 @@ async def _admin_lookup_reply(update: Update, context: ContextTypes.DEFAULT_TYPE
     if stats is None:
         await msg.reply_text(f"❌ کاربر {target} پیدا نشد — هنوز بات رو استفاده نکرده.", entities=_ents(f"❌ کاربر {target} پیدا نشد — هنوز بات رو استفاده نکرده."))
         return True
-    await msg.reply_text(services.admin_user_text(stats), entities=_ents(services.admin_user_text(stats)))
+    _utext = services.admin_user_text(stats)
+    await msg.reply_text(_utext, entities=_ents(_utext))
     return True
 
 
@@ -810,7 +812,9 @@ async def _send_welcome(context, chat_id, member) -> None:
     text = template.replace("{name}", member.first_name or "رفیق")
     try:
         await context.bot.send_message(
-            chat_id=chat_id, text=text, entities=_ents(text))
+            chat_id=chat_id, text=text,
+            entities=_ents(text, mentions=[
+                (member.first_name or "رفیق", member.id)]))
     except Exception:
         # Premium entities must never swallow the welcome itself.
         try:
@@ -1504,7 +1508,9 @@ async def _create_ticket(update: Update, context: ContextTypes.DEFAULT_TYPE,
     targets = {settings.owner_id} | {int(a["telegram_id"]) for a in await db.list_admins()}
     for uid in targets:
         try:
-            await context.bot.send_message(chat_id=uid, text=note, entities=_ents(note))
+            await context.bot.send_message(
+                chat_id=uid, text=note,
+                entities=_ents(note, mentions=[(name, user["telegram_id"])]))
         except Exception:
             pass
 
@@ -2219,7 +2225,9 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             try:
                 await context.bot.send_message(
                     chat_id=settings.owner_id, text=note,
-                    reply_markup=kb, entities=_ents(note))
+                    reply_markup=kb,
+                    entities=_ents(note, mentions=[
+                        (name, user["telegram_id"])]))
             except Exception:
                 pass
             ok = ("✉️ درخواست ثبت واریزت برای ادمین فرستاده شد؛ "
@@ -2432,7 +2440,8 @@ async def transfer_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE,
         return
     sender_balance, _recipient_balance = result
     name = recipient.first_name or recipient.username or str(recipient.id)
-    text = services.transfer_done_text(name, amount, fee, total, sender_balance)
+    text = services.transfer_done_text(
+        name, amount, fee, total, sender_balance, recipient_id=recipient.id)
     await msg.reply_text(text, entities=_ents(text))
 
 
@@ -3119,7 +3128,10 @@ async def _refresh_table(context: ContextTypes.DEFAULT_TYPE, table: dict,
     if extra_text:
         # Winner/tie announcement rides in the same panel
         # (Saeed 2026-12-14), under the final table state.
-        ttext = f"{ttext}\n➖➖➖➖➖➖➖➖➖➖\n{extra_text}"
+        ttext = services.MentionText(
+            f"{ttext}\n➖➖➖➖➖➖➖➖➖➖\n{extra_text}",
+            list(getattr(ttext, "mentions", ()))
+            + list(getattr(extra_text, "mentions", ())))
     await _edit_panel(context, table["chat_id"],
                       int(table["table_message_id"]), ttext, keyboard)
 
@@ -3621,7 +3633,8 @@ async def _anti_spam(update, context) -> bool:
     warn = f"🚫 {name}، ارسال لینک تو گروه ممنوعه و پیامت حذف شد."
     try:
         await context.bot.send_message(
-            chat_id=chat.id, text=warn, entities=_ents(warn))
+            chat_id=chat.id, text=warn,
+            entities=_ents(warn, mentions=[(name, msg.from_user.id)]))
     except Exception:
         pass
     return True

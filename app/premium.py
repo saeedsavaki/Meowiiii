@@ -228,6 +228,42 @@ def _utf16_len(s: str) -> int:
     return len(s.encode("utf-16-le")) // 2
 
 
+def mention_entities(text: str, mentions=None) -> list[MessageEntity]:
+    """Clickable-profile ``text_mention`` entities (Saeed 2026-12-17:
+    «هرجا اسم کاربر یا بازیکن میاد بزنی روش بری تو پروفایلش»).
+
+    ``mentions`` is [(display_name, telegram_id), ...] in the order
+    the names appear in ``text``; when omitted it is read from
+    ``text.mentions`` (services.MentionText). Each name is located
+    sequentially (cursor advances past the previous hit) so a name
+    repeated later — winner/loser lines after the player list —
+    gets its own entity. A name that is not found is skipped, never
+    guessed at an offset Telegram would reject.
+    """
+    if mentions is None:
+        mentions = getattr(text, "mentions", ()) or ()
+    if not mentions:
+        return []
+    from telegram import User
+    entities: list[MessageEntity] = []
+    cursor = 0
+    for name, uid in mentions:
+        name = str(name)
+        if not name or not uid:
+            continue
+        idx = text.find(name, cursor)
+        if idx < 0:
+            continue
+        entities.append(MessageEntity(
+            type="text_mention",
+            offset=_utf16_len(text[:idx]),
+            length=_utf16_len(name),
+            user=User(id=int(uid), first_name=name[:64], is_bot=False),
+        ))
+        cursor = idx + len(name)
+    return entities
+
+
 def code_entities(text: str, needles: tuple[str, ...]) -> list[MessageEntity]:
     """Tap-to-copy ``code`` entities for each needle found in ``text``.
 
