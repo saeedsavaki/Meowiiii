@@ -595,7 +595,9 @@ LEADERBOARD_TEXT = (
 )
 
 
-def _lb_lines(title: str, rows: list[dict], value) -> str:
+def _lb_lines(title: str, rows: list[dict], value,
+              me: dict | None = None, me_value=None,
+              me_empty: str | None = None) -> str:
     """Shared top-5 renderer for all 4 leaderboard categories.
 
     Saeed, 2026-12-17: 5 people only, rank titles exactly as in the
@@ -636,42 +638,86 @@ def _lb_lines(title: str, rows: list[dict], value) -> str:
         lines.append(f"{rlm}↳ {value(r)}")
     lines.append("")
     lines.append("➖➖➖➖➖➖➖➖➖➖")
+    if me is not None:
+        # Saeed, 2026-12-17 (msg 2067 screenshot): the reference
+        # leaderboard ends with the viewer's own rank + value,
+        # «رتبه شما : 85 (90,000 میوپوینت)». me={} = not ranked yet.
+        # me_empty (میولدارها, msg 2080) also covers a ranked viewer
+        # whose value is 0 — zero balance means «هنوز انبارت خالیه»,
+        # not a rank.
+        if me.get("rank") and not (me_empty and int(me["value"]) == 0):
+            lines.append(
+                f"{rlm}👤 رتبه شما : {fmt(int(me['rank']))} "
+                f"({me_value(int(me['value']))})"
+            )
+        elif me_empty:
+            lines.append(f"{rlm}{me_empty}")
+        else:
+            lines.append(f"{rlm}👤 رتبه شما : — (هنوز رکوردی نداری)")
     return "\n".join(lines)
 
 
-def leaderboard_winners_text(rows: list[dict]) -> str:
-    """🏆 شکارچی‌های برد — most TOTAL winnings (sum of 'win' credits)."""
+def leaderboard_winners_text(rows: list[dict], me: dict | None = None) -> str:
+    """🏆 شکارچی‌های برد — most wins (count of 'win' credits).
+
+    Saeed, 2026-12-17 (msg 2070 screenshot): each line reads
+    «🏆 شکار برد : 1,096 برد» and the ranking is by win count,
+    not by total amount won; رتبه شما value is in برد too.
+    """
     return _lb_lines(
         "🏆 شکارچی‌های برد 👑",
         rows,
-        lambda r: f"💰 {fmt(int(r['total_won']))} میوپوینت ({r['wins']} برد)",
+        lambda r: f"🏆 شکار برد : {fmt(int(r['wins']))} برد",
+        me=me, me_value=lambda v: f"{fmt(v)} برد",
     )
 
 
-def leaderboard_games_text(rows: list[dict]) -> str:
+def leaderboard_games_text(rows: list[dict], me: dict | None = None) -> str:
     """🎰 پرقمارترین‌ها — most games played."""
     return _lb_lines(
         "🎰 پرقمارترین‌ها",
         rows,
-        lambda r: f"🐾 پنجول‌زدن‌ها : {fmt(int(r['games']))} بار",
+        # Saeed 2026-12-17: his 🤘 premium sticker beside the line
+        # (custom_emoji_id 6037086549009506161, rule_bullet1). Label
+        # back to «پنجول‌زدن‌ها» per msg 2074 screenshot — «شکار برد»
+        # is now the شکارچی‌های برد line (msg 2070).
+        lambda r: f"🤘 پنجول‌زدن‌ها : {fmt(int(r['games']))} بار",
+        me=me, me_value=lambda v: f"{fmt(v)} بار",
     )
 
 
-def leaderboard_rich_text(rows: list[dict]) -> str:
-    """🪙 میولدارها — richest by current balance."""
+def leaderboard_rich_text(rows: list[dict], me: dict | None = None) -> str:
+    """🪙 میولدارها — richest by current balance.
+
+    Saeed, 2026-12-17 (msg 2080 screenshot): each line reads
+    «🪙 انبار میوپوینت : 200,000,000 میوپوینت»; the viewer's own
+    line at the bottom is «رتبه شما : هنوز انبارت خالیه» while
+    their balance is zero, and their rank + amount once they
+    have a balance.
+    """
     return _lb_lines(
         "🪙 میولدارها 🪙",
         rows,
-        lambda r: f"💰 {fmt(int(r['balance']))} میوپوینت",
+        lambda r: f"🪙 انبار میوپوینت : {fmt(int(r['balance']))} میوپوینت",
+        me=me, me_value=lambda v: f"{fmt(v)} میوپوینت",
+        me_empty="👤 رتبه شما : هنوز انبارت خالیه 😸",
     )
 
 
-def leaderboard_whales_text(rows: list[dict]) -> str:
-    """💰 دل‌گنده‌ها — biggest bettors by TOTAL entry volume wagered."""
+def leaderboard_whales_text(rows: list[dict], me: dict | None = None) -> str:
+    """💰 دل‌گنده‌ها — biggest bettors by TOTAL entry volume wagered.
+
+    Saeed, 2026-12-17 (msg 2083 screenshot): each line reads
+    «💰 پای میز ریخته : 212,988,260,485 میوپوینت» (no table count),
+    and the viewer's rank at the bottom is by that same total
+    wagered — db.leaderboard_rank("whales") sums 'entry' rows,
+    it is not the current balance.
+    """
     return _lb_lines(
         "💰 دل‌گنده‌ها",
         rows,
-        lambda r: f"💸 {fmt(int(r['volume']))} میوپوینت ({r['entries']} میز)",
+        lambda r: f"💰 پای میز ریخته : {fmt(int(r['volume']))} میوپوینت",
+        me=me, me_value=lambda v: f"{fmt(v)} میوپوینت",
     )
 
 

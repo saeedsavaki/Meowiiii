@@ -60,8 +60,51 @@ class LeaderboardLayout(unittest.TestCase):
                       "میوخل همیشه‌بیدار", "پیشی شب‌زنده‌دار",
                       "بچه‌پیشی میزنشین"):
             self.assertIn(title, text)
-        self.assertIn("پنجول‌زدن‌ها", text)
+        self.assertIn("🤘 پنجول‌زدن‌ها", text)
         self.assertNotIn("p6", text)
+
+    def test_viewer_rank_line_at_bottom(self):
+        # Saeed, 2026-12-17 (msg 2067): «رتبه شما : 85 (90,000 میوپوینت)»
+        text = services.leaderboard_rich_text(
+            ROWS, me={"rank": 85, "value": 90_000})
+        self.assertTrue(text.rstrip().endswith("رتبه شما : 85 (90,000 میوپوینت)"))
+        wins = services.leaderboard_winners_text(
+            ROWS, me={"rank": 383, "value": 5})
+        self.assertIn("🏆 شکار برد : 3 برد", wins)
+        self.assertIn("رتبه شما : 383 (5 برد)", wins)
+        games = services.leaderboard_games_text(
+            ROWS, me={"rank": 3, "value": 7})
+        self.assertIn("🤘 پنجول‌زدن‌ها : 7 بار", games)
+        self.assertIn("رتبه شما : 3 (7 بار)", games)
+        for fn in ALL:
+            if fn is services.leaderboard_rich_text:
+                continue  # rich has its own empty line, tested below
+            self.assertIn("رتبه شما : — (هنوز رکوردی نداری)", fn(ROWS, me={}))
+            self.assertNotIn("رتبه شما", fn(ROWS))
+        self.assertNotIn("رتبه شما", services.leaderboard_rich_text(ROWS))
+
+    def test_rich_anbar_line_and_empty_rank(self):
+        # Saeed, 2026-12-17 (msg 2080): «🪙 انبار میوپوینت : X
+        # میوپوینت»; zero balance -> «رتبه شما : هنوز انبارت
+        # خالیه», with balance -> rank + amount.
+        text = services.leaderboard_rich_text(ROWS)
+        self.assertIn("🪙 انبار میوپوینت : 50,000,000 میوپوینت", text)
+        for me in ({}, {"rank": 9, "value": 0}):
+            empty = services.leaderboard_rich_text(ROWS, me=me)
+            self.assertIn("رتبه شما : هنوز انبارت خالیه", empty)
+        ranked = services.leaderboard_rich_text(
+            ROWS, me={"rank": 9, "value": 200_000})
+        self.assertIn("رتبه شما : 9 (200,000 میوپوینت)", ranked)
+        self.assertNotIn("هنوز انبارت خالیه", ranked)
+
+    def test_whales_pay_miz_line_and_rank(self):
+        # Saeed, 2026-12-17 (msg 2083): «💰 پای میز ریخته : X
+        # میوپوینت», no table count; رتبه شما by total wagered.
+        text = services.leaderboard_whales_text(
+            ROWS, me={"rank": 404, "value": 137_400_000})
+        self.assertIn("💰 پای میز ریخته : 20,000,000 میوپوینت", text)
+        self.assertNotIn("میز)", text)
+        self.assertIn("رتبه شما : 404 (137,400,000 میوپوینت)", text)
 
     def test_empty(self):
         self.assertIn("هنوز کسی نیست", services.leaderboard_rich_text([]))
