@@ -88,7 +88,8 @@ MENU_TEXT = (
 # x10 + 22 red-ball ▶️ bullets he called ugly), so tail lines
 # and stickers rendered plain. Now: one header divider, blank
 # lines between sections, his six sent stickers (msgs
-# 2020/2025) rotating as bullets = 44 entities,
+# 2020/2025) rotating as bullets = 46 entities (private-table +
+# register-account lines added 2026-12-17 evening),
 # everything premium.
 RULES_TEXT = (
     "✍️ قوانین کازینو میویی\n"
@@ -110,12 +111,14 @@ RULES_TEXT = (
     "🔢 چرخ شانس: دوئل، سه‌نفره و تیمی ۲ به ۲؛ با ریپلای 🎰 روی پنل میز.\n"
     "🔣 تاس، بولینگ، بسکتبال و دارت: دو نفره؛ با ریپلای ایموجی همون بازی روی پنل میز.\n"
     "🫅 شیر یا خط: دو نفره؛ سازنده شیر یا خط رو انتخاب می‌کنه و سکه خودکار می‌چرخه.\n"
+    "🤘 میز خصوصی با رمز ساخته می‌شه؛ فقط کسی که رمز رو داره می‌تونه بشینه سر میز.\n"
     "\n"
     "🏦 بانک\n"
     "🤘 حداقل واریز و برداشت 5,000,000 میوپوینته؛ کمتر از مبلغ واریز نکنید.\n"
     "🔡 واریز: بانک میویی ⬅️ کارت به کارت میویی ⬅️ مبلغ و حساب واسطه ⬅️ تایید. بعد دوباره «بانک میویی» ⬅️ «تراکنش های اخیر» و پنلش رو توی گروه فوروارد کن تا درجا شارژ بشی.\n"
     "🔠 هر رسید فقط یک بار شارژ می‌شه و فقط پرداخت‌کننده می‌تونه ثبتش کنه.\n"
     "🔢 برداشت موقع ثبت از حسابت کم می‌شه، کارمزدش 250,000 میوپوینته و بعد از بررسی ادمین پرداخت می‌شه؛ رد بشه مبلغ برمی‌گرده.\n"
+    "🔣 ثبت یا تغییر حساب: روی پنل «بانک میویی» ریپلای بزن و «ثبت حساب» یا «ثبت حساب میویی» یا «ثبت کارت میویی» رو بفرست؛ شماره رو دستی نفرست.\n"
     "\n"
     "💸 انتقال\n"
     "🔣 روی پیام گیرنده ریپلای بزن و بنویس: انتقال میو پوینت 10م\n"
@@ -310,16 +313,18 @@ REGISTER_TX_TEXT = (
 # typed by hand and NEVER shown in bot text (Saeed 2026-12-12
 # ~00:02): the player replies to the «بانک میویی» panel with one of
 # «ثبت حساب» / «ثبت حساب میویی» / «ثبت کارت میویی» and the bot reads
-# Bottom list uses premium 4/5/6 keycaps (Saeed 2026-12-15).
-# the number off that panel itself.
+# the number off that panel itself. Bottom list restarts at premium
+# 1/2/3 keycaps from MeowieeeQ (Saeed 2026-12-17: the 1️⃣ sticker
+# he sent, not the MeowieQ keycaps used for the steps above — see
+# premium.py guide_keycap*).
 CHANGE_ACCOUNT_GUIDE_TEXT = (
     "🏦 راهنمای تغییر حساب بانک میویی 🐱\n\n"
     "1️⃣ داخل همین گروه بنویس: بانک میویی\n"
     "2️⃣ روی پنل «بانک میویی» که ربات می‌فرسته ریپلای بزن.\n"
     "3️⃣ یکی از این دستورها رو بفرست:\n"
-    "4️⃣ ثبت حساب\n"
-    "5️⃣ ثبت حساب میویی\n"
-    "6️⃣ ثبت کارت میویی\n\n"
+    "1️⃣ ثبت حساب\n"
+    "2️⃣ ثبت حساب میویی\n"
+    "3️⃣ ثبت کارت میویی\n\n"
     "‼️ شماره حساب رو دستی نفرست؛ ربات اون رو از پنل بانک می‌خونه."
 )
 
@@ -635,7 +640,9 @@ def _lb_lines(title: str, rows: list[dict], value,
         if i:
             lines.append("")
         lines.append(f"{rlm}{ranks[i]} {titles[i]} : {fsi}{name}{pdi}")
-        lines.append(f"{rlm}↳ {value(r)}")
+        # No ↳ arrow before the value (Saeed 2026-12-17, all 4
+        # leaderboard categories).
+        lines.append(f"{rlm}{value(r)}")
     lines.append("")
     lines.append("➖➖➖➖➖➖➖➖➖➖")
     if me is not None:

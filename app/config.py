@@ -260,6 +260,15 @@ class Settings:
     emoji_keycap4: str = os.getenv("EMOJI_KEYCAP4", "5846158858812136854")
     emoji_keycap5: str = os.getenv("EMOJI_KEYCAP5", "5846159120805141727")
     emoji_keycap6: str = os.getenv("EMOJI_KEYCAP6", "5845716047683921674")
+    # Saeed 2026-12-17: change-account guide's bottom command list
+    # («ثبت حساب»/«ثبت حساب میویی»/«ثبت کارت میویی») renumbered
+    # 4/5/6 -> 1/2/3 with the MeowieeeQ keycap sticker he sent
+    # (1️⃣ = 5823595033374237990; 2️⃣/3️⃣ are the same set's).
+    # Scoped to those three lines in premium.py — every other
+    # keycap keeps the MeowieQ ids above.
+    emoji_guide_keycap1: str = os.getenv("EMOJI_GUIDE_KEYCAP1", "5823595033374237990")
+    emoji_guide_keycap2: str = os.getenv("EMOJI_GUIDE_KEYCAP2", "5825609592079393366")
+    emoji_guide_keycap3: str = os.getenv("EMOJI_GUIDE_KEYCAP3", "5825458508014821771")
     # Copy-button icon (📋 itself is in no pack; 📝 from MeowieQ).
     emoji_copy: str = os.getenv("EMOJI_COPY", "5859215993183674044")
     # Saeed 2026-12-14 ~19:35 re-sent MeowieQ/MeowieeeQ («مثلا دکمه

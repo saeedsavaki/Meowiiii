@@ -109,6 +109,26 @@ class PremiumEntities(unittest.TestCase):
         for path in sorted(APP.glob("*.py")):
             self.assertNotIn('"• ', path.read_text(), path.name)
 
+    def test_change_account_guide_keycaps_2026_12_17(self):
+        # Saeed: bottom command list renumbered 4/5/6 -> 1/2/3 with
+        # the MeowieeeQ keycap sticker he sent; the guide steps
+        # above keep the MeowieQ keycaps.
+        txt = ("1️⃣ داخل همین گروه بنویس: بانک میویی\n"
+               "1️⃣ ثبت حساب\n"
+               "2️⃣ ثبت حساب میویی\n"
+               "3️⃣ ثبت کارت میویی\n")
+        ents = premium_entities(txt)
+        self.assertEqual([e.custom_emoji_id for e in ents], [
+            "5845974321247297274",   # step 1: MeowieQ, unchanged
+            "5823595033374237990",   # ثبت حساب: his MeowieeeQ 1️⃣
+            "5825609592079393366",   # ثبت حساب میویی: MeowieeeQ 2️⃣
+            "5825458508014821771"])  # ثبت کارت میویی: MeowieeeQ 3️⃣
+        services = (APP / "services.py").read_text()
+        self.assertIn('"1️⃣ ثبت حساب\\n"', services)
+        self.assertIn('"2️⃣ ثبت حساب میویی\\n"', services)
+        self.assertIn('"3️⃣ ثبت کارت میویی\\n\\n"', services)
+        self.assertNotIn('"4️⃣ ثبت حساب', services)
+
     def test_concept_for_button_label(self):
         self.assertEqual(concept_for_text("🏆 برترین‌ها"), "trophy")
         self.assertIsNone(concept_for_text("کپی شماره حساب واسطه"))

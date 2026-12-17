@@ -259,6 +259,18 @@ def code_entities(text: str, needles: tuple[str, ...]) -> list[MessageEntity]:
 # tail of the last divider and every per-game sticker was plain).
 MAX_CUSTOM_EMOJI_ENTITIES = 50
 
+# Saeed 2026-12-17: the change-account guide's bottom command list
+# is numbered 1/2/3 with the MeowieeeQ keycap sticker he sent,
+# while the guide's own steps above it (and every other panel)
+# keep the MeowieQ keycaps. The three command lines are the only
+# places these exact emoji+text pairs occur, so they key the
+# override; the fallback text stays plain 1️⃣/2️⃣/3️⃣.
+_GUIDE_KEYCAPS: tuple[tuple[str, str, str], ...] = (
+    ("1️⃣", " ثبت حساب\n", "guide_keycap1"),
+    ("2️⃣", " ثبت حساب میویی\n", "guide_keycap2"),
+    ("3️⃣", " ثبت کارت میویی\n", "guide_keycap3"),
+)
+
 
 def premium_entities(text: str) -> list[MessageEntity]:
     """Custom-emoji entities for ``text`` (``[]`` when none apply).
@@ -291,6 +303,24 @@ def premium_entities(text: str) -> list[MessageEntity]:
                         custom_emoji_id=emoji_id,
                     )))
             i += 3
+            continue
+        # Change-account guide command list: MeowieeeQ keycaps
+        # (see _GUIDE_KEYCAPS) instead of the generic mapping.
+        guide_hit = False
+        for emoji, suffix, concept in _GUIDE_KEYCAPS:
+            if text.startswith(emoji + suffix, i):
+                emoji_id = premium_emoji_id(concept)
+                if emoji_id is not None:
+                    tagged.append((concept, MessageEntity(
+                        type="custom_emoji",
+                        offset=utf16_offsets[i],
+                        length=_utf16_len(emoji),
+                        custom_emoji_id=emoji_id,
+                    )))
+                i += len(emoji)
+                guide_hit = True
+                break
+        if guide_hit:
             continue
         for emoji, concept in _MAP:
             if text.startswith(emoji, i):

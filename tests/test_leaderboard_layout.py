@@ -43,8 +43,9 @@ class LeaderboardLayout(unittest.TestCase):
             self.assertIn("1️⃣ سلطان میوخل‌های کازینو : \u2068سعید ساواکی\u2069", text)
             self.assertIn("2️⃣ پنجول‌طلایی میز : \u2068John Smith\u2069", text)
             self.assertIn("3️⃣ میوخل همیشه‌بیدار : \u2068مریم\u2069", text)
-            # Amount on its own line under the name.
-            self.assertIn("\n\u200f↳ ", text)
+            # Amount on its own line under the name, no ↳ arrow
+            # (Saeed 2026-12-17 evening, all 4 categories).
+            self.assertNotIn("↳", text)
 
     def test_crafted_name_cannot_break_layout(self):
         rows = [dict(ROWS[0], first_name="Evil\u202e\nName")]
