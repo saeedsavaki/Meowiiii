@@ -38,6 +38,14 @@ class WithdrawSamePanel(unittest.TestCase):
         self.assertIn("مبلغ برداشت رو در جواب همین پنل بفرست", txt)
         self.assertIn("ثبت نشده", services.withdraw_text(None, 0, None))
 
+    def test_withdraw_registered_says_new_balance(self):
+        # Saeed 2026-12-18: «حساب جدیدت» -> «موجودی جدیدت» in the
+        # withdrawal-registered message (text + entities copies).
+        seg = HANDLERS.split("درخواست برداشت #")[1]
+        seg = seg.split("در حال بررسی توسط ادمین")[0]
+        self.assertEqual(seg.count("موجودی جدیدت:"), 1)
+        self.assertNotIn("حساب جدیدت", HANDLERS)
+
 
 if __name__ == "__main__":
     unittest.main()

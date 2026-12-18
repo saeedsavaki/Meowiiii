@@ -1824,11 +1824,11 @@ async def _bank_withdraw_reply(update: Update, context: ContextTypes.DEFAULT_TYP
     await msg.reply_text(
         f"✅ درخواست برداشت #{withdraw_no} ثبت شد.\n"
         f"💸 مبلغ برداشت: {fmt(amount)} میوپوینت\n"
-        f"حساب جدیدت: 💰 {fmt(new_balance)}\n"
+        f"موجودی جدیدت: 💰 {fmt(new_balance)}\n"
         "در حال بررسی توسط ادمین..."
     , entities=_ents(f"✅ درخواست برداشت #{withdraw_no} ثبت شد.\n"
         f"💸 مبلغ برداشت: {fmt(amount)} میوپوینت\n"
-        f"حساب جدیدت: 💰 {fmt(new_balance)}\n"
+        f"موجودی جدیدت: 💰 {fmt(new_balance)}\n"
         "در حال بررسی توسط ادمین..."))
     # Push the request to Saeed's private chat (2026-12-14 ~18:00
     # Tehran: «هر کی درخواست برداشت داد بات بفرسته واسمون چک کنیم
