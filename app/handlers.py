@@ -2011,6 +2011,24 @@ def _from_own_bot(context: ContextTypes.DEFAULT_TYPE, from_user) -> bool:
             and int(from_user.id) == int(own_id))
 
 
+def _is_deposit_guide_reply(msg) -> bool:
+    """True when the message replies to this bot's deposit guide.
+
+    Saeed, 2026-12-18: «وقتی ریپلای میزنم رو پنل راهنما واریز چیزی
+    نیاد، مثلاً یه ریپلای الکی میزنم» — ANY reply to the guide
+    panel (fake text, «ثبت تراکنش», a game emoji, a command) is
+    ignored in complete silence: no error, no manual-approval
+    request, no panel. The guide is instructions only; the real
+    flow is forwarding Meowie's «تراکنش های اخیر» panel."""
+    rep = getattr(msg, "reply_to_message", None)
+    if rep is None or rep.from_user is None \
+            or not rep.from_user.is_bot:
+        return False
+    text = rep.text or rep.caption or ""
+    return ("شماره حساب واسطه" in text
+            and ("خزانه" in text or "حداقل واریز" in text))
+
+
 def _is_bank_bot(from_user) -> bool:
     """True only for a real Meowie bank bot (username whitelist).
 
@@ -3511,6 +3529,8 @@ async def on_slot_dice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     msg = update.message
     if msg is None or msg.dice is None or update.effective_user is None:
         return
+    if _is_deposit_guide_reply(msg):
+        return  # throw at the deposit guide: total silence, no count
     if not await _player_allowed(update):
         return
     if getattr(msg, "forward_origin", None) is not None \
@@ -3547,22 +3567,41 @@ async def on_slot_dice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
                     chat_id, user_id)
                 if services.GAME_EMOJI.get(t.get("game") or "wheel")
                 == msg.dice.emoji]
-        if len(mine) == 1:
+        if mine:
+            # Newest first (get_playing_tables_for_user ORDER BY
+            # created_at DESC). Saeed 2026-12-18 ~19:06 «بازم اسلات
+            # روش ریپ میزنی نمیخونه»: the old len==1 guard silently
+            # dropped the throw whenever a stale second 'playing'
+            # table existed. The reply is on his current table, so
+            # the newest matching playing table is the right one;
+            # record_spin/set_player_score still enforce one throw.
             table = mine[0]
-            log.info("dice fallback: user %s emoji %s -> table %s",
-                     user_id, msg.dice.emoji, table["id"])
+            log.info("dice fallback: user %s emoji %s -> table %s "
+                     "(candidates=%d)", user_id, msg.dice.emoji,
+                     table["id"], len(mine))
         else:
             log.info("dice ignored: user %s emoji %s, no matching "
                      "playing table (reply=%s, candidates=%d)",
                      user_id, msg.dice.emoji,
                      bool(msg.reply_to_message), len(mine))
+            # Never silent on a throw aimed at a bot panel: say why.
+            _rep = msg.reply_to_message
+            if _rep is not None and _rep.from_user is not None \
+                    and _rep.from_user.is_bot:
+                text = ("⚠️ پرتابت حساب نشد؛ میز فعالی که توش بازیکن "
+                        "باشی پیدا نکردم. اگه میزت تموم/منقضی شده "
+                        "مبلغت برمی‌گرده، وگرنه روی خود پنل میز "
+                        "ریپلای کن و دوباره بفرست.")
+                await msg.reply_text(text, entities=_ents(text))
             return
     game = table.get("game") or "wheel"
     table_id = table["id"]
     players = await db.get_players(table_id)
     me = next((p for p in players if int(p["user_id"]) == user_id), None)
     if me is None:
-        return  # not a player at this table — ignore
+        text = "⚠️ تو بازیکن این میز نیستی؛ پرتابت حساب نشد."
+        await msg.reply_text(text, entities=_ents(text))
+        return
     if table["status"] != "playing":
         text = "⏰ این میز دیگه در حال بازی نیست؛ پرتابت حساب نشد."
         await msg.reply_text(text, entities=_ents(text))
@@ -3595,6 +3634,8 @@ async def on_slot_dice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         async with rds.user_lock(user_id):
             updated = await services.play_one_spin(table_id, user_id, int(msg.dice.value))
         if updated is None:
+            text = "تو قبلاً بازی کردی! 🎰"
+            await msg.reply_text(text, entities=_ents(text))
             return
     # No separate score message (Saeed 2026-12-14): the score shows
     # by editing the table panel itself; when the last player has
@@ -4118,6 +4159,8 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     msg = update.effective_message
     if msg is None or not msg.text:
         return
+    if _is_deposit_guide_reply(msg):
+        return  # reply to the deposit guide: total silence (above)
     text = msg.text.strip()
     if " ".join(text.split()).replace("ي", "ی").replace("ك", "ک") \
             in services.REGISTER_ACCOUNT_COMMANDS:
@@ -4179,6 +4222,21 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if await _admin_ticket_reply(update, context):
         return
     if not await _player_allowed(update):
+        return
+    # A game emoji sent as TEXT (premium/custom emoji from a pack,
+    # or plain emoji typed with other text) is NOT a Telegram dice
+    # roll — no dice.value exists, so it can never count. Saeed
+    # 2026-12-18 «بازم اسلات روش ریپ میزنی نمیخونه»: instead of
+    # silence, tell the player on the table panel exactly how.
+    if text.strip() in services.GAME_EMOJI.values() \
+            and msg.reply_to_message is not None \
+            and msg.reply_to_message.from_user is not None \
+            and msg.reply_to_message.from_user.is_bot:
+        text_out = ("⚠️ این ایموجی متنی/پریمیومه، پرتاب واقعی نیست "
+                    "و حساب نشد. دکمه «کپی ایموجی» زیر میز رو بزن، "
+                    "بعد روی همین پنل ریپلای کن و ایموجی ساده رو "
+                    "تنها بفرست تا اسلات واقعی بچرخه.")
+        await msg.reply_text(text_out, entities=_ents(text_out))
         return
     # Maintenance/ban notices only for actual bot commands or replies
     # to a bot panel — never for ordinary group chatter, otherwise
