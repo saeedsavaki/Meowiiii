@@ -1,10 +1,10 @@
 """Finished-table result panel (Saeed, 2026-12-17 ~15:47 Tehran).
 
-Photo layout: «قمار جدید (گردونه شانس) با موفقیت ساخته شد 🎰 /
+Photo layout, title fixed 2026-12-18: «🏆 نتیجه قمار (گردونه شانس) تمام شد 🎰 /
 مبلغ ورودی / مبلغ دریافتی / حق واسطه», numbered players with
 «امتیاز: N | نمادها», ending «میوخلی که برنده شد» / «پیشی نوب
-بازنده». And «بالا بیاد»: the result is a NEW message, not only
-an edit of the old panel.
+بازنده». Saeed 2026-12-18: the result edits the SAME main table
+panel; finishing must not send a new panel.
 """
 import pathlib
 import sys
@@ -53,7 +53,8 @@ class ResultPanel(unittest.TestCase):
         txt = services.result_text(
             TABLE, PLAYERS, NAMES, [2], 18_000_000, 2_000_000)
         self.assertIn(
-            "قمار جدید (گردونه شانس) با موفقیت ساخته شد 🎰", txt)
+            "🏆 نتیجه قمار (گردونه شانس) تمام شد 🎰", txt)
+        self.assertNotIn("با موفقیت ساخته شد", txt)
         self.assertIn("مبلغ ورودی: 10,000,000 میوپوینت", txt)
         self.assertIn("مبلغ دریافتی: 18,000,000 میوپوینت", txt)
         self.assertIn("حق واسطه: 2,000,000 میوپوینت", txt)
@@ -78,7 +79,7 @@ class ResultPanel(unittest.TestCase):
             TABLE, PLAYERS, NAMES, [2], 18_000_000, 2_000_000)
         withdraw = services.withdraw_text("100030009000", 0, "250000")
         self.assertEqual(len(premium_entities(withdraw)), 7)
-        self.assertEqual(len(premium_entities(result)), 20)
+        self.assertEqual(len(premium_entities(result)), 21)
         for ent in premium_entities(withdraw) + premium_entities(result):
             self.assertTrue(ent.custom_emoji_id)
 
@@ -166,10 +167,11 @@ class ResultPanel(unittest.TestCase):
         self.assertEqual(covered[-3:], ["👑", "🎲", "🎰"])
         self.assertEqual(covered.count("➖"), 47)
 
-    def test_result_pops_up_as_new_message(self):
+    def test_result_edits_same_main_panel(self):
         seg = HANDLERS.split("async def _announce_result(")[1]
         seg = seg.split("async def _finish_game(")[0]
-        self.assertIn("context.bot.send_message(", seg)
+        # Primary path: edit the main panel with the result text.
+        self.assertIn("_refresh_table(context, fresh, extra_text=text)", seg)
         self.assertIn("services.result_text(", HANDLERS)
 
 

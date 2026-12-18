@@ -3113,9 +3113,9 @@ async def _send_table(update: Update, context: ContextTypes.DEFAULT_TYPE, table:
 
 
 async def _refresh_table(context: ContextTypes.DEFAULT_TYPE, table: dict,
-                         extra_text: str | None = None) -> None:
+                         extra_text: str | None = None) -> bool:
     if not table.get("table_message_id"):
-        return
+        return False
     keyboard = None
     if table["status"] == "open":
         keyboard = _table_keyboard(table)
@@ -3134,8 +3134,8 @@ async def _refresh_table(context: ContextTypes.DEFAULT_TYPE, table: dict,
             f"{ttext}\n➖➖➖➖➖➖➖➖➖➖\n{extra_text}",
             list(getattr(ttext, "mentions", ()))
             + list(getattr(extra_text, "mentions", ())))
-    await _edit_panel(context, table["chat_id"],
-                      int(table["table_message_id"]), ttext, keyboard)
+    return await _edit_panel(context, table["chat_id"],
+                             int(table["table_message_id"]), ttext, keyboard)
 
 
 async def _on_join(update: Update, context: ContextTypes.DEFAULT_TYPE,
@@ -3303,25 +3303,27 @@ async def on_slot_dice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 
 async def _announce_result(context: ContextTypes.DEFAULT_TYPE,
                            table: dict, text: str) -> None:
-    """Finished result as a NEW message so it pops up in the group
-    («بالا بیاد», Saeed 2026-12-17 ~15:47, photo layout in
-    services.result_text). The old panel is still edited to its
-    finished state first (buttons gone); if the new message fails,
-    the result rides in that panel instead of being lost."""
+    """Finished result edits the SAME main table panel (Saeed
+    2026-12-18 ~16:34: «تو همون پنل اصلی بیاد نه وقتی تموم شد
+    قمار پنل جدید بفرستی» — reversing the 2026-12-17 new-message
+    behaviour). Layout in services.result_text. A fresh message is
+    only a last resort if the panel itself is gone/uneditable, so
+    the result is never silently lost."""
     fresh = await db.get_table(table["id"]) or table
-    await _refresh_table(context, fresh)
+    if await _refresh_table(context, fresh, extra_text=text):
+        return
     try:
         await context.bot.send_message(
             chat_id=table["chat_id"], text=text, entities=_ents(text))
     except Exception:
-        await _refresh_table(context, fresh, extra_text=text)
+        pass
 
 
 async def _finish_game(context: ContextTypes.DEFAULT_TYPE, table: dict,
                        players: list[dict], note: str | None = None) -> None:
     """Pay the winner(s) 90% of the pot (10% commission) and announce
-    the result as a new message (Saeed 2026-12-17; layout in
-    services.result_text).
+    the result by editing the same table panel (Saeed 2026-12-18;
+    layout in services.result_text).
 
     Winner = highest slot score (dice value 1-64). Tie: NO sudden
     death, NO re-spin — the entry amount is refunded to every

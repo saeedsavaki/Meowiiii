@@ -100,12 +100,14 @@ ENTRY_TEXT = (
     "└ بانک، پروفایل و قوانین هم توی همین پنله"
 )
 
+# Saeed 2026-12-18 msg 2276: دوئل/تیمی above the red divider,
+# گردونه شانس at the top of the games list, above تاس.
 MENU_TEXT = (
-    "🎰 گردونه شانس\n"
-    "➖➖➖➖➖➖➖➖➖➖\n"
     "🆚 دوئل | ۲ تا ۳ نفر\n"
     "\n"
     "🤝 تیمی | ۲ به ۲\n"
+    "➖➖➖➖➖➖➖➖➖➖\n"
+    "🎰 گردونه شانس\n"
     "\n"
     "🎲 تاس\n"
     "\n"
@@ -282,7 +284,7 @@ def deposit_guide_text() -> str:
     panel into the receipt, so the player must ask for a FRESH
     «تراکنش های اخیر» panel and reply «ثبت تراکنش» to that."""
     return (
-        "🪙 خزانه | شارژ میو پوینت 👑\n"
+        "🪙 خزانه | شارژ میو پوینت\n"  # no crown beside میو پوینت (Saeed 2026-12-18)
         "➖➖➖➖➖➖➖➖➖➖\n\n"
         f"💳 شماره حساب واسطه: {settings.bank_account_number}\n"
         "👤 به نام: Mmd mehdi\n"
@@ -905,17 +907,18 @@ def result_text(table: dict, players: list[dict], names: dict[int, str],
                 winner_ids: list[int], amount_each: int,
                 commission: int, note: str | None = None) -> str:
     """Finished-table result, layout per Saeed's photo 2026-12-17
-    ~15:47: «قمار جدید (گردونه شانس) با موفقیت ساخته شد 🎰 /
+    ~15:47 layout, title fixed 2026-12-18 (game is finished, not
+    newly created): «🏆 نتیجه قمار (گردونه شانس) تمام شد 🎰 /
     مبلغ ورودی / مبلغ دریافتی / حق واسطه», then each player
     numbered with «امتیاز: N | نمادها», ending «👑 میوخلی که برنده
-    شد: …» / «پیشی نوب بازنده؛ …». Sent as a NEW message by the
-    caller so the result pops up («بالا بیاد») instead of only
-    editing the old panel. Empty winner_ids = tie (entries
+    شد: …» / «پیشی نوب بازنده؛ …». Edited into the SAME main table
+    panel by the caller (Saeed 2026-12-18), never a new panel.
+    Empty winner_ids = tie (entries
     refunded, nobody won/lost)."""
     game = table.get("game") or "wheel"
     lines = [
-        f"قمار جدید ({_PLAIN_GAME_NAMES.get(game, 'گردونه شانس')}) "
-        "با موفقیت ساخته شد 🎰",
+        f"🏆 نتیجه قمار ({_PLAIN_GAME_NAMES.get(game, 'گردونه شانس')}) "
+        "تمام شد 🎰",
     ]
     if note:
         lines.append(note)
