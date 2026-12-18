@@ -1744,7 +1744,8 @@ def _bank_keyboard() -> InlineKeyboardMarkup:
         [_btn("💳 واریز", "bank:deposit", style="success", emoji="money"),
          _btn("💸 برداشت", "bank:withdraw", style="primary", emoji="money")],
         [_btn("🏦 تغییر شماره حساب", "bank:change_account", style="primary")],
-        [_copy_btn("کپی شماره حساب واسطه", settings.bank_account_number, style="primary")],
+        # Saeed 2026-12-18: no copy-intermediary button on the main
+        # bank panel — it stays only in the deposit guide.
         [_btn("⬅️ برگرد", "bank:back")],
     ])
 

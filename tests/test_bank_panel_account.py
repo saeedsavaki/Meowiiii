@@ -21,5 +21,10 @@ class BankPanel(unittest.TestCase):
         self.assertIn('[_btn("🏦 تغییر شماره حساب", "bank:change_account"', HANDLERS)
         self.assertNotIn("حساب من", HANDLERS)
         self.assertIn('bank_text(user.get("bank_account")', HANDLERS)
+    def test_no_copy_intermediary_on_main_panel(self):
+        # Saeed 2026-12-18: copy button only in the deposit guide.
+        kb = HANDLERS.split("def _bank_keyboard")[1].split("\n\n\n")[0]
+        self.assertNotIn("_copy_btn", kb)
+        self.assertIn('_copy_btn("کپی شماره حساب واسطه"', HANDLERS)
 if __name__ == "__main__":
     unittest.main()
