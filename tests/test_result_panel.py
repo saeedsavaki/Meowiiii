@@ -132,12 +132,12 @@ class ResultPanel(unittest.TestCase):
     def test_rules_panel_all_premium_within_telegram_cap(self):
         # Saeed 2026-12-17 msgs 2020/2022: rules bullets were ugly
         # identical red balls and tail lines/stickers plain (94
-        # entities > Telegram's 50 cap). Now 46 (private-table +
-        # register-account lines added 2026-12-17 evening), all premium.
+        # entities > Telegram's 50 cap). Now 47 (private-table +
+        # register-account lines 2026-12-17, support line 2026-12-18), all premium.
         txt = services.RULES_TEXT
         self.assertNotIn("▶️", txt)
         ents = premium_entities(txt)
-        self.assertEqual(len(ents), 46)
+        self.assertEqual(len(ents), 47)
         raw = txt.encode("utf-16-le")
         covered = [raw[e.offset * 2:(e.offset + e.length) * 2]
                    .decode("utf-16-le") for e in ents]
@@ -149,7 +149,7 @@ class ResultPanel(unittest.TestCase):
                           "6037086549009506161", "5823294866699853697",
                           "5821325761633591394", "5823424033546313566",
                           "5821287283021587934", "6039597777732773463"}]
-        self.assertEqual(len(bullet_ids), 24)
+        self.assertEqual(len(bullet_ids), 25)
         self.assertEqual(len(set(bullet_ids)), 6)
         for sticker in ("✍️", "🎰", "🏆", "🎲", "🏦", "💸", "🔒"):
             self.assertIn(sticker, covered)
