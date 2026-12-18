@@ -98,7 +98,8 @@ _MAP: tuple[tuple[str, str], ...] = (
     ("⚡", "bolt"),
     ("🎮", "game"),
     # Saeed 2026-12-18 msg 2174: premium 🃏 he sent for the
-    # entry-panel title beside «میویی» (entry_joker in config).
+    # entry-panel title beside «کازینو» (entry_joker in config;
+    # msg 2186 swapped it there, cat now beside «میویی»).
     ("🃏", "entry_joker"),
     ("🐱", "cat"),
     ("📎", "paperclip"),

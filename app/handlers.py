@@ -2463,7 +2463,7 @@ def _entry_keyboard() -> InlineKeyboardMarkup:
 
 def _menu_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
-        [_btn("🎰 چرخ شانس", "wheel:open", style="success", emoji="wheel")],
+        [_btn("🎰 گردونه شانس", "wheel:open", style="success", emoji="wheel")],
         [_btn("🎲 تاس", "game:dice", style="primary"), _btn("🎳 بولینگ", "game:bowling", style="success")],
         [_btn("🏀 بسکتبال", "game:basketball", style="success"), _btn("🎯 دارت", "game:dart", style="primary")],
         [_btn("🪙 شیر یا خط", "game:coin", style="success", emoji="coin_flip"),
@@ -2736,7 +2736,7 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
                  "در جواب همین پنل مبلغ، رمز و اسم بازی رو بفرست:\n"
                  "10m 1900 دارت\n"
                  "یعنی 10m مبلغه، 1900 رمزه و دارت اسم بازیه.\n"
-                 "بازی‌ها: چرخ شانس، تاس، بولینگ، بسکتبال، دارت، شیر یا خط\n"
+                 "بازی‌ها: گردونه شانس، تاس، بولینگ، بسکتبال، دارت، شیر یا خط\n"
                  "مبلغ این‌جوری هم می‌شه: 10m یا ۱۰م یا 10000000\n"
                  f"حداقل مبلغ: {fmt(settings.min_entry)} میوپوینت")
         await query.edit_message_text(
@@ -3426,7 +3426,8 @@ async def _private_table_cmd(update, context, text: str) -> bool:
 
 
 _PRIVATE_GAMES = {
-    "چرخ شانس": "wheel", "چرخونه شانس": "wheel", "چرخ": "wheel",
+    "گردونه شانس": "wheel", "چرخ شانس": "wheel",
+    "چرخونه شانس": "wheel", "چرخ": "wheel",
     "قمار": "wheel", "تاس": "dice", "بولینگ": "bowling",
     "بسکتبال": "basketball", "دارت": "dart",
     "شیر یا خط": "coin", "شیر و خط": "coin",
