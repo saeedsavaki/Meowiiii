@@ -71,8 +71,11 @@ class MentionText(str):
 # «🎮 همه بازی‌های کازینو» with the all-games sticker beside it,
 # and the wheel-only player-limit/team lines are generalised to
 # the full game list so they are not wrong for the mini games.
+# Saeed 2026-12-18 msg 2168: the cat beside «کازینو میویی» is
+# replaced by the premium 🤘 he sent (6037594033755268168,
+# scoped in premium.py — the rules 🤘 keeps its own sticker).
 ENTRY_TEXT = (
-    "🐱 کازینو میویی 🎮\n"
+    "🤘 کازینو میویی 🎮\n"
     "\n"
     "❗ لطفاً قمار مورد نظر را انتخاب کنید 👇\n"
     "\n"
