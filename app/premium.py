@@ -319,6 +319,11 @@ _GUIDE_KEYCAPS: tuple[tuple[str, str, str], ...] = (
 # suffix scopes the override (same mechanism as _GUIDE_KEYCAPS).
 _ENTRY_ROCK: tuple[tuple[str, str, str], ...] = (
     ("🤘", "\n", "entry_rock"),
+    # Saeed 2026-12-18 msg 2202: entry-panel square of the six
+    # game stickers instead of 🎮; its شیر یا خط coin is the
+    # coin_flip sticker he picked for that button (msg 2146),
+    # scoped by the square's closing corner.
+    ("🪙", " ┘\n", "coin_flip"),
 )
 
 

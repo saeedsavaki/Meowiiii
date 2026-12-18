@@ -24,13 +24,24 @@ class EntryPanel(unittest.TestCase):
         self.assertIn("_entry_keyboard()", seg)
         self.assertNotIn("_menu_keyboard()", seg)
 
-    def test_single_all_games_button(self):
+    def test_all_games_button_square(self):
+        # Saeed 2026-12-18 msg 2210: «دکمه همه بازی هارو خودت
+        # یجوری قشنگ درست کن» — 3x2 square of the six premium
+        # game buttons (his msg-2202 order) over the full-width
+        # green «🎮 همه بازی‌ها» button.
         seg = HANDLERS.split("def _entry_keyboard")[1]
         seg = seg.split("def _menu_keyboard")[0]
-        self.assertIn('_btn("🎮 همه بازی‌ها", "menu:all"', seg)
-        self.assertIn('style="primary"', seg)
+        for btn in ('_btn("🎳 بولینگ", "game:bowling"',
+                    '_btn("🎯 دارت", "game:dart"',
+                    '_btn("🏀 بسکتبال", "game:basketball"',
+                    '_btn("🎲 تاس", "game:dice"',
+                    '_btn("🎰 گردونه", "wheel:open"',
+                    '_btn("🪙 شیر یا خط", "game:coin"',
+                    '_btn("🎮 همه بازی‌ها", "menu:all"'):
+            self.assertIn(btn, seg)
         self.assertIn('emoji="game"', seg)
-        self.assertEqual(seg.count("_btn("), 1)
+        self.assertIn('emoji="coin_flip"', seg)
+        self.assertEqual(seg.count("_btn("), 7)
 
     def test_coin_flip_button_uses_saeeds_coin(self):
         # Saeed 2026-12-18 msg 2146: «دکمه شیر یا خط هم بشه این»
@@ -78,7 +89,10 @@ class EntryPanel(unittest.TestCase):
         seg = services_src.split("ENTRY_TEXT = (")[1]
         seg = seg.split("MENU_TEXT")[0]
         self.assertIn('"🃏 کازینو میویی 🤘\\n"', seg)
-        self.assertIn('"🎮 همه بازی‌های کازینو\\n"', seg)
+        # Msg 2202: 🎮 line replaced by the six-game square.
+        self.assertNotIn("🎮", seg)
+        self.assertIn('"┌ 🎳 🎯 🏀 ┐\\n"', seg)
+        self.assertIn('"└ 🎲 🎰 🪙 ┘\\n"', seg)
 
     @unittest.skipUnless(HAS_DEPS, "deps not installed")
     def test_entry_title_entities(self):
@@ -94,12 +108,30 @@ class EntryPanel(unittest.TestCase):
         self.assertEqual(rules_ids, ["6037086549009506161"])
 
     @unittest.skipUnless(HAS_DEPS, "deps not installed")
+    def test_entry_square_entities(self):
+        # Msg 2202: six premium game stickers in a square, in
+        # his order; شیر یا خط uses his coin_flip sticker.
+        from app import premium, services
+        ids = [e.custom_emoji_id for e in
+               premium.premium_entities(services.ENTRY_TEXT)]
+        for sticker in ("5929469353064931405",   # 🎳 بولینگ
+                        "5832335747088130009",   # 🎯 دارت
+                        "5929547568714359397",   # 🏀 بسکتبال
+                        "5875483791702630534",   # 🎲 تاس
+                        "5875360259853263196",   # 🎰 گردونه شانس
+                        "6012360486710943087"):  # 🪙 شیر یا خط
+            self.assertIn(sticker, ids)
+        self.assertNotIn("5361741454685256344", ids)  # no 🎮
+        self.assertNotIn("5825623013852192219", ids)  # not coin
+
+    @unittest.skipUnless(HAS_DEPS, "deps not installed")
     def test_entry_text(self):
         from app import services
         txt = services.ENTRY_TEXT
         self.assertIn("کازینو میویی", txt)
         self.assertIn("لطفاً قمار مورد نظر را انتخاب کنید", txt)
-        self.assertIn("🎮 همه بازی‌های کازینو", txt)
+        self.assertIn("همه بازی‌های کازینو", txt)
+        self.assertNotIn("🎮", txt)
         self.assertNotIn("چرخ شانس", txt)
         for game in ("گردونه شانس", "تاس", "بولینگ", "بسکتبال",
                      "دارت", "شیر یا خط"):

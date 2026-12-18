@@ -2451,12 +2451,25 @@ def _min_entry_text() -> str:
 
 
 def _entry_keyboard() -> InlineKeyboardMarkup:
-    # One full-width blue button like Saeed's screenshot, but
-    # «همه بازی‌ها» with the 🎮 premium game icon — not just the
-    # slot wheel (2026-12-17). Tapping it edits this same panel
-    # into the full menu (menu:all below).
+    # Saeed 2026-12-18 msg 2210: «دکمه همه بازی هارو خودت یجوری
+    # قشنگ درست کن». A glass button takes only ONE premium icon,
+    # so the six game stickers he wanted (msg 2202) become a
+    # 3x2 square of small premium buttons in his order
+    # (بولینگ، دارت، بسکتبال / تاس، گردونه، شیر یا خط), each
+    # opening its game directly in this same panel, with the
+    # full-width green «🎮 همه بازی‌ها» button underneath
+    # (menu:all edits this panel into the full menu).
+    # Blue/green checkerboard like the other panels.
     return InlineKeyboardMarkup([
-        [_btn("🎮 همه بازی‌ها", "menu:all", style="primary",
+        [_btn("🎳 بولینگ", "game:bowling", style="primary"),
+         _btn("🎯 دارت", "game:dart", style="success"),
+         _btn("🏀 بسکتبال", "game:basketball", style="primary")],
+        [_btn("🎲 تاس", "game:dice", style="success"),
+         _btn("🎰 گردونه", "wheel:open", style="primary",
+              emoji="wheel"),
+         _btn("🪙 شیر یا خط", "game:coin", style="success",
+              emoji="coin_flip")],
+        [_btn("🎮 همه بازی‌ها", "menu:all", style="success",
               emoji="game")],
     ])
 
