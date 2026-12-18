@@ -51,6 +51,18 @@ class DepositGuideReplySilence(unittest.TestCase):
         # guide text from a human (copied) does not silence routing
         self.assertFalse(fn(_msg(GUIDE, reply_is_bot=False)))
         self.assertFalse(fn(_msg(has_reply=False)))
+        # change-account guide: also silent, never the withdraw
+        # amount error (Saeed, 2026-12-18 follow-up)
+        self.assertTrue(fn(_msg(
+            "🏦 راهنمای تغییر حساب بانک میویی 🐱\n"
+            "1️⃣ داخل همین گروه بنویس: بانک میویی")))
+        # the withdraw panel itself is NOT silenced — its amount
+        # error belongs there and only there
+        self.assertFalse(fn(_msg(
+            "🐱 برداشت میوپوینت 🪙\n"
+            "❗ مبلغ برداشت رو در جواب همین پنل بفرست.")))
+        self.assertFalse(fn(_msg(
+            "❌ مبلغ برداشت رو درست بفرست، مثلاً 5000000 یا 10م")))
 
     def test_text_and_dice_paths_guard_first(self):
         # on_text: silence guard runs before every other route
@@ -63,6 +75,27 @@ class DepositGuideReplySilence(unittest.TestCase):
         dice = HANDLERS.split("async def on_slot_dice(", 1)[1]
         self.assertLess(dice.index("_is_deposit_guide_reply(msg)"),
                         dice.index("_player_allowed"))
+
+
+
+class WithdrawStateClearedOnNavigation(unittest.TestCase):
+    def test_bank_callbacks_clear_withdraw_prompt(self):
+        # All bank screens edit the same panel message; leaving
+        # withdraw for deposit / change-account / bank / menu must
+        # clear the withdraw prompt so replies there are not
+        # treated as a withdraw amount.
+        for branch in ('data == "bank:deposit"',
+                       'data == "bank:change_account"',
+                       'data in ("bank:open", "bank:guide_back")',
+                       'data == "bank:back"'):
+            seg = HANDLERS.split(branch, 1)[1][:600]
+            self.assertIn('delete(\n            f"bank_withdraw:', seg,
+                          branch)
+
+    def test_withdraw_reply_rejects_guide_panels(self):
+        seg = HANDLERS.split("async def _bank_withdraw_reply", 1)[1]
+        self.assertLess(seg.index("_is_deposit_guide_reply(msg)"),
+                        seg.index("مبلغ برداشت رو درست بفرست"))
 
 
 if __name__ == "__main__":

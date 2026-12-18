@@ -1869,6 +1869,14 @@ async def _bank_withdraw_reply(update: Update, context: ContextTypes.DEFAULT_TYP
         return False
     if state.get("panel_message_id") != msg.reply_to_message.message_id:
         return False
+    if _is_deposit_guide_reply(msg):
+        # The same panel message now shows the deposit or
+        # change-account guide — this is NOT a withdraw reply and
+        # must never get the withdrawal-amount error (Saeed,
+        # 2026-12-18). Drop the stale prompt and stay silent.
+        await rds.get_redis().delete(
+            f"bank_withdraw:{chat_id}:{user_id}")
+        return False
     amount = _parse_coin_amount(msg.text.strip())
     panel_id = state.get("panel_message_id")
     if amount is None:
@@ -2012,21 +2020,31 @@ def _from_own_bot(context: ContextTypes.DEFAULT_TYPE, from_user) -> bool:
 
 
 def _is_deposit_guide_reply(msg) -> bool:
-    """True when the message replies to this bot's deposit guide.
+    """True when the message replies to a bank GUIDE panel.
 
     Saeed, 2026-12-18: «وقتی ریپلای میزنم رو پنل راهنما واریز چیزی
     نیاد، مثلاً یه ریپلای الکی میزنم» — ANY reply to the guide
     panel (fake text, «ثبت تراکنش», a game emoji, a command) is
     ignored in complete silence: no error, no manual-approval
     request, no panel. The guide is instructions only; the real
-    flow is forwarding Meowie's «تراکنش های اخیر» panel."""
+    flow is forwarding Meowie's «تراکنش های اخیر» panel.
+
+    Same day, follow-up: replying to the deposit panel OR the
+    change-account panel showed the withdrawal-amount error
+    («مبلغ برداشت رو درست بفرست») — that error belongs ONLY to
+    the withdraw panel. All bank screens edit the SAME panel
+    message, so a stale withdraw prompt matched replies to the
+    other screens. The change-account guide is therefore silent
+    too, and navigating away from withdraw clears its prompt
+    state (see the bank callbacks)."""
     rep = getattr(msg, "reply_to_message", None)
     if rep is None or rep.from_user is None \
             or not rep.from_user.is_bot:
         return False
     text = rep.text or rep.caption or ""
-    return ("شماره حساب واسطه" in text
-            and ("خزانه" in text or "حداقل واریز" in text))
+    return (("شماره حساب واسطه" in text
+             and ("خزانه" in text or "حداقل واریز" in text))
+            or "راهنمای تغییر حساب" in text)
 
 
 def _is_bank_bot(from_user) -> bool:
@@ -3022,6 +3040,11 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
     if data == "bank:deposit":
         await query.answer()
+        # Leaving the withdraw screen: clear its prompt state so a
+        # reply to this (same, edited) panel is never treated as
+        # a withdraw amount (Saeed, 2026-12-18).
+        await rds.get_redis().delete(
+            f"bank_withdraw:{chat_id}:{user_id}")
         guide = services.deposit_guide_text()
         await query.edit_message_text(
             guide, reply_markup=InlineKeyboardMarkup([
@@ -3058,6 +3081,11 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         return
 
     if data == "bank:change_account":
+        # Leaving the withdraw screen: clear its prompt state so a
+        # reply to this (same, edited) panel is never treated as
+        # a withdraw amount (Saeed, 2026-12-18).
+        await rds.get_redis().delete(
+            f"bank_withdraw:{chat_id}:{user_id}")
         # Screenshot 2026-12-12 ~09:18: «راهنمای تغییر حساب بانک
         # میویی» panel with a red «بازگشت» button. The number is
         # never typed by hand and never shown — it is read off the
@@ -3071,6 +3099,11 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         return
 
     if data in ("bank:open", "bank:guide_back"):
+        # Leaving the withdraw screen: clear its prompt state so a
+        # reply to this (same, edited) panel is never treated as
+        # a withdraw amount (Saeed, 2026-12-18).
+        await rds.get_redis().delete(
+            f"bank_withdraw:{chat_id}:{user_id}")
         # bank:open is the «🏦 بانک» button inside the قمار panel
         # itself (Saeed 2026-12-14 ~19:43: «بانک رو هم تو همین پنل
         # قمار بزار نیاز نداشته جدید باز کنم») — same panel edits
@@ -3084,6 +3117,11 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         return
 
     if data == "bank:back":
+        # Leaving the withdraw screen: clear its prompt state so a
+        # reply to this (same, edited) panel is never treated as
+        # a withdraw amount (Saeed, 2026-12-18).
+        await rds.get_redis().delete(
+            f"bank_withdraw:{chat_id}:{user_id}")
         await query.edit_message_text(
             services.MENU_TEXT, reply_markup=_menu_keyboard()
         , entities=_ents(services.MENU_TEXT))
