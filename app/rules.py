@@ -74,6 +74,18 @@ def deposit_receipt_amount(panel_text: str, bank_account_number: str) -> int | N
     «مبلغ کارت به کارت» amount. Anything else returns None.
     """
     norm = panel_text.translate(FA_DIGITS)
+    # EXPLOIT closed 2026-12-18 ~17:09 Tehran (Saeed's screenshots):
+    # a player replied «میو بانک» to OUR OWN deposit-guide panel and
+    # was charged 5,000,000 for free — the guide itself contains the
+    # intermediary account, the words «تراکنش موفقیت آمیز بود» (step
+    # 4) and «حداقل واریز 5,000,000 … کمتر از مبلغ…», which this
+    # parser read as a successful 5M receipt with no payer. An
+    # instruction/guide panel is never a receipt, whatever else it
+    # quotes; a real Meowie receipt carries none of these markers.
+    if any(k in norm for k in (
+            "خزانه | شارژ", "راهنمای واریز", "حداقل واریز",
+            "ثبت تراکنش", "کمتر از مبلغ")):
+        return None
     digits_only = re.sub(r"\D", "", norm)
     if bank_account_number not in digits_only and not (
             "Mmd mehdi" in norm and "کارت به کارت" in norm):
@@ -82,6 +94,9 @@ def deposit_receipt_amount(panel_text: str, bank_account_number: str) -> int | N
                ("موفق", "موفقیت", "انجام شد", "✅")):
         return None
     for line in norm.splitlines():
+        # Instruction amounts («حداقل…», «مثال: …») are not transfers.
+        if any(k in line for k in ("حداقل", "مثال", "کمتر از")):
+            continue
         if ("مبلغ کارت به کارت" in line or "مبلغ واریز" in line
                 or ("مبلغ" in line and "کارمزد" not in line
                     and "موجودی" not in line)):
@@ -135,6 +150,12 @@ def deposit_transactions_entries(panel_text: str,
     credit it twice (Saeed, 2026-12-15).
     """
     norm = panel_text.translate(FA_DIGITS).replace("ي", "ی").replace("ك", "ک")
+    # Same 2026-12-18 guide-panel exploit: the deposit guide quotes
+    # «تراکنش های اخیر» in its steps — it is not that panel.
+    if any(k in norm for k in (
+            "خزانه | شارژ", "راهنمای واریز", "حداقل واریز",
+            "ثبت تراکنش")):
+        return []
     squashed = re.sub(r"[\s\u200c]+", "", norm)
     if "تراکنش‌هایاخیر" not in squashed and "تراکنشهایاخیر" not in squashed:
         return []

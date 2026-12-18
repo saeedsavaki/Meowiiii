@@ -1496,12 +1496,32 @@ async def history_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE,
 
 
 async def _create_ticket(update: Update, context: ContextTypes.DEFAULT_TYPE,
-                         user: dict, message: str) -> None:
+                         user: dict, message: str,
+                         panel_message_id: int | None = None) -> None:
     ticket_id = await db.create_ticket(int(user["telegram_id"]), message)
-    await update.message.reply_text(
-        f"تیکتت ثبت شد 🪙\nشماره تیکت: #{ticket_id}\n"
-        "ادمین بررسی می‌کنه و جوابش تو پیوی بات برات میاد.", entities=_ents(f"تیکتت ثبت شد 🪙\nشماره تیکت: #{ticket_id}\n"
-        "ادمین بررسی می‌کنه و جوابش تو پیوی بات برات میاد."))
+    confirm = (f"تیکتت ثبت شد 🪙\nشماره تیکت: #{ticket_id}\n"
+               "ادمین بررسی می‌کنه و جوابش تو پیوی بات برات میاد.")
+    # Saeed, 2026-12-18 ~17:08 Tehran: «اینم تو پنل جدا نیاد تو
+    # همون پنل اصلی ثبت تیکت بیاد» — when the ticket was written
+    # as a reply to the ticket panel, the confirmation edits THAT
+    # panel in place. Inline «تیکت پشتیبانی <متن>» has no panel,
+    # so it still replies; a deleted panel falls back to a reply
+    # so the player still sees his ticket number.
+    edited = False
+    if panel_message_id is not None:
+        try:
+            await context.bot.edit_message_text(
+                chat_id=update.effective_chat.id,
+                message_id=int(panel_message_id),
+                text=confirm,
+                reply_markup=InlineKeyboardMarkup(
+                    [[_btn("⬅️ برگرد", "prof:show", style="danger")]]),
+                entities=_ents(confirm))
+            edited = True
+        except Exception:
+            pass
+    if not edited:
+        await update.message.reply_text(confirm, entities=_ents(confirm))
     name = user.get("first_name") or user.get("username") or user["telegram_id"]
     note = (f"تیکت پشتیبانی جدید #{ticket_id}\n👤 {name} ({user['telegram_id']})\n"
             f"{message}\n\nبرای جواب: پنل مدیریت ⬅️ تیکت‌های پشتیبانی")
@@ -1553,7 +1573,8 @@ async def _ticket_reply(update: Update, context: ContextTypes.DEFAULT_TYPE) -> b
     if state.get("panel_message_id") != msg.reply_to_message.message_id:
         return False
     await rds.get_redis().delete(key)
-    await _create_ticket(update, context, user, msg.text.strip())
+    await _create_ticket(update, context, user, msg.text.strip(),
+                         panel_message_id=int(state["panel_message_id"]))
     return True
 
 
@@ -1821,15 +1842,26 @@ async def _bank_withdraw_reply(update: Update, context: ContextTypes.DEFAULT_TYP
     # owner alert below quotes exactly what approval will credit him.
     new_balance, withdraw_no, fee_amount = result
     await rds.get_redis().delete(f"bank_withdraw:{chat_id}:{user_id}")
-    await msg.reply_text(
+    confirm = (
         f"✅ درخواست برداشت #{withdraw_no} ثبت شد.\n"
         f"💸 مبلغ برداشت: {fmt(amount)} میوپوینت\n"
         f"موجودی جدیدت: 💰 {fmt(new_balance)}\n"
-        "در حال بررسی توسط ادمین..."
-    , entities=_ents(f"✅ درخواست برداشت #{withdraw_no} ثبت شد.\n"
-        f"💸 مبلغ برداشت: {fmt(amount)} میوپوینت\n"
-        f"موجودی جدیدت: 💰 {fmt(new_balance)}\n"
-        "در حال بررسی توسط ادمین..."))
+        "در حال بررسی توسط ادمین...")
+    # Saeed, 2026-12-18 ~17:05 Tehran: «این تو همون پنل اصلی
+    # برداشت بیاد نه پنل جدا» — the confirmation edits the main
+    # withdraw panel in place, never a separate message. Only if
+    # that panel is gone (deleted) fall back to a reply, so the
+    # player still gets a clear notice that he was charged.
+    try:
+        await context.bot.edit_message_text(
+            chat_id=chat_id,
+            message_id=int(state["panel_message_id"]),
+            text=confirm,
+            reply_markup=InlineKeyboardMarkup(
+                [[_btn("بازگشت", "bank:open", style="danger")]]),
+            entities=_ents(confirm))
+    except Exception:
+        await msg.reply_text(confirm, entities=_ents(confirm))
     # Push the request to Saeed's private chat (2026-12-14 ~18:00
     # Tehran: «هر کی درخواست برداشت داد بات بفرسته واسمون چک کنیم
     # بعد دستی واریز کنیم» + «بات بفرسته تو پیوی») — the bot cannot
@@ -1905,6 +1937,17 @@ async def bank_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text(
         btext, reply_markup=_bank_keyboard(), entities=_ents(btext, code=code)
     )
+
+
+def _from_own_bot(context: ContextTypes.DEFAULT_TYPE, from_user) -> bool:
+    """True when a message came from THIS casino bot itself.
+
+    2026-12-18 exploit: our own deposit-guide panel was parsed as a
+    Meowie receipt and any reply to it credited 5,000,000 free.
+    Our own panels are never deposit proof, in any claim path."""
+    own_id = getattr(context.bot, "id", None)
+    return (from_user is not None and own_id is not None
+            and int(from_user.id) == int(own_id))
 
 
 def _parse_deposit_receipt(panel_text: str) -> int | None:
@@ -2003,7 +2046,8 @@ async def _auto_charge_receipt(update: Update,
     # because only new messages were handled).
     msg = update.effective_message
     if msg is None or not msg.text or msg.from_user is None \
-            or not msg.from_user.is_bot:
+            or not msg.from_user.is_bot \
+            or _from_own_bot(context, msg.from_user):
         return False
     if settings.bank_bot_username and \
             (msg.from_user.username or "").lower() != \
@@ -2068,7 +2112,8 @@ async def _claim_receipt_reply(update: Update,
         return False
     receipt = msg.reply_to_message
     if receipt is None or not receipt.text \
-            or receipt.from_user is None or not receipt.from_user.is_bot:
+            or receipt.from_user is None or not receipt.from_user.is_bot \
+            or _from_own_bot(context, receipt.from_user):
         return False
     if settings.bank_bot_username and \
             (receipt.from_user.username or "").lower() != \
@@ -2112,6 +2157,7 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     amount = None
     if (receipt is not None and (receipt.text or receipt.caption)
             and receipt.from_user is not None and receipt.from_user.is_bot
+            and not _from_own_bot(context, receipt.from_user)
             and (not settings.bank_bot_username
                  or (receipt.from_user.username or "").lower()
                  == settings.bank_bot_username.lower())):
@@ -2245,6 +2291,8 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             why = "روی هیچ پیامی ریپلای نزدی"
         elif receipt.from_user is None or not receipt.from_user.is_bot:
             why = "پیامی که روش ریپلای زدی از بات Meowie نیست"
+        elif _from_own_bot(context, receipt.from_user):
+            why = "این پنل راهنمای خود بات کازینوست، رسید Meowie نیست"
         elif not (receipt.text or receipt.caption):
             why = "پیام Meowie متن نداره"
         elif settings.bank_account_number not in \
@@ -3672,7 +3720,8 @@ async def _forwarded_panel_claim(update: Update,
     # it must be exactly the Meowie bank bot (Saeed, 2026-12-15:
     # «اگه پیام فوروارد شده رو کسی ادیت بزنه چی؟» — edited forwards
     # never reach on_text at all, filters.TEXT excludes them).
-    if sender is None or not getattr(sender, "is_bot", False):
+    if sender is None or not getattr(sender, "is_bot", False) \
+            or _from_own_bot(context, sender):
         return False
     _uname = (getattr(sender, "username", "") or "").lower()
     if settings.bank_bot_usernames and \

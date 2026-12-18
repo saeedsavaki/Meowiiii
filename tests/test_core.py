@@ -76,6 +76,29 @@ class DepositReceipt(unittest.TestCase):
     def test_wrong_destination_rejected(self):
         self.assertIsNone(rules.deposit_receipt_amount(RECEIPT, "999999999999"))
 
+    def test_own_deposit_guide_is_not_a_receipt(self):
+        # 2026-12-18 exploit: replying anything («میو بانک») to our
+        # own deposit-guide panel credited 5,000,000 free — the
+        # guide quotes the intermediary, «تراکنش موفقیت آمیز بود»
+        # and «حداقل واریز 5,000,000 … کمتر از مبلغ…».
+        guide = (
+            "🪙 خزانه | شارژ میو پوینت\n"
+            "💳 شماره حساب واسطه: 445566778899\n"
+            "👤 به نام: Mmd mehdi\n"
+            "💰 حداقل واریز 5,000,000 میو پوینته؛ کمتر از مبلغ "
+            "واریز نکنید.\n"
+            "3️⃣ مبلغ و شماره حساب واسطه رو با هم بفرست. مثال:\n"
+            "5m 445566778899\n"
+            "4️⃣ اطلاعات رو بررسی کن و واریز رو تایید کن تا "
+            "«تراکنش موفقیت آمیز بود» بیاد.\n"
+            "5️⃣ دوباره بنویس: بانک میویی و روی «تراکنش های اخیر» بزن.\n"
+            "❗ اگه شارژ نشدی ریپلای بزن و بنویس: ثبت تراکنش 5m")
+        self.assertIsNone(
+            rules.deposit_receipt_amount(guide, "445566778899"))
+        self.assertEqual(
+            rules.deposit_transactions_entries(guide, "445566778899"),
+            [])
+
     def test_destination_is_never_the_payer(self):
         payer = rules.deposit_receipt_payer(
             "حساب مقصد: 445566778899", "445566778899")

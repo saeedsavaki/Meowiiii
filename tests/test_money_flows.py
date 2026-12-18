@@ -101,7 +101,8 @@ class WithdrawReply(unittest.IsolatedAsyncioTestCase):
             effective_user=SimpleNamespace(id=42),
             effective_chat=SimpleNamespace(id=-1001))
         context = SimpleNamespace(
-            bot=SimpleNamespace(send_message=AsyncMock()))
+            bot=SimpleNamespace(send_message=AsyncMock(),
+                                edit_message_text=AsyncMock()))
         fake_redis = SimpleNamespace(
             get=AsyncMock(return_value='{"panel_message_id": 77}'),
             getdel=AsyncMock(return_value='{"panel_message_id": 77}'),
@@ -114,8 +115,13 @@ class WithdrawReply(unittest.IsolatedAsyncioTestCase):
                           AsyncMock(return_value=(15_000_000, 3, 250_000))):
             handled = await handlers._bank_withdraw_reply(update, context)
         self.assertTrue(handled)
-        # Player confirmation shows sequential number #3.
-        self.assertIn("#3", msg.reply_text.call_args.args[0])
+        # Saeed 2026-12-18: confirmation edits the main withdraw
+        # panel (message 77) in place — no separate reply panel.
+        # It shows sequential number #3.
+        edit = context.bot.edit_message_text.call_args
+        self.assertEqual(edit.kwargs["message_id"], 77)
+        self.assertIn("#3", edit.kwargs["text"])
+        msg.reply_text.assert_not_called()
         # Owner alert: net payable = 5,000,000 - 250,000 fee.
         note = context.bot.send_message.call_args.kwargs["text"]
         self.assertIn("4,750,000", note)
