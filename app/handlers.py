@@ -199,6 +199,9 @@ async def _admin_allowed(update: Update) -> bool:
 
 MAINTENANCE_TEXT = "بات در حال تعمیر است، لطفاً چند دقیقه دیگه برگرد."
 BANNED_TEXT = "⛔ شما توسط ادمین مسدود شده‌اید."
+ALREADY_AT_TABLE_TEXT = (
+    "⛔ تو الان سر یه میز دیگه‌ای! اول اون بازی تموم بشه، "
+    "بعد می‌تونی بری میز بعدی.")
 
 
 async def _maintenance_blocked(update: Update) -> bool:
@@ -1691,8 +1694,10 @@ async def _create_mini_table(update: Update,
             chat_id, user_id, "2", amount,
             panel_message_id=panel_message_id,
             game=game, coin_side=coin_side)
-    except ValueError:
+    except ValueError as exc:
         await rds.get_redis().delete(lock_key)
+        if str(exc) == "already_at_table":
+            return ALREADY_AT_TABLE_TEXT
         return "❌ موجودیت برای مبلغ شرط این میز کافی نیست."
     await rds.get_redis().delete(f"mini_panel:{chat_id}:{user_id}")
     await rds.get_redis().delete(f"mini_amount:{chat_id}:{user_id}")
@@ -1797,7 +1802,11 @@ async def mini_game_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE,
             update.effective_chat.id, int(user["telegram_id"]), "2", amount,
             panel_message_id=panel_message_id,
             game=game, coin_side=coin_side)
-    except ValueError:
+    except ValueError as exc:
+        if str(exc) == "already_at_table":
+            await msg.reply_text(ALREADY_AT_TABLE_TEXT,
+                                 entities=_ents(ALREADY_AT_TABLE_TEXT))
+            return
         text = _insufficient_text(int(user["balance"]))
         await msg.reply_text(text, reply_markup=_charge_keyboard(),
                              entities=_ents(text))
@@ -2773,7 +2782,11 @@ async def _maybe_create_table(update: Update, context: ContextTypes.DEFAULT_TYPE
                 chat_id, user_id, mode, int(entry),
                 fresh.get("panel_message_id"))
         except ValueError as exc:
-            if str(exc) == "below_min_entry":
+            if str(exc) == "already_at_table":
+                await _edit_reply_panel(
+                    update, context, fresh.get("panel_message_id"),
+                    ALREADY_AT_TABLE_TEXT, _setup_keyboard(fresh))
+            elif str(exc) == "below_min_entry":
                 await _edit_reply_panel(
                     update, context, fresh.get("panel_message_id"),
                     _min_entry_text(), _setup_keyboard(fresh))
@@ -2861,7 +2874,10 @@ async def qamar_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     try:
         table = await db.create_table(chat_id, user_id, "2", amount)
     except ValueError as exc:
-        if str(exc) == "below_min_entry":
+        if str(exc) == "already_at_table":
+            await msg.reply_text(ALREADY_AT_TABLE_TEXT,
+                                 entities=_ents(ALREADY_AT_TABLE_TEXT))
+        elif str(exc) == "below_min_entry":
             await msg.reply_text(_min_entry_text(), entities=_ents(_min_entry_text()))
         else:
             text = _insufficient_text(int(user["balance"]))
@@ -3391,6 +3407,7 @@ async def _on_join(update: Update, context: ContextTypes.DEFAULT_TYPE,
             "not_open": "❌ این میز دیگه باز نیست.",
             "expired": "⏰ مهلت این میز تموم شد.",
             "already_joined": "تو قبلاً تو این میزی!",
+            "already_at_table": ALREADY_AT_TABLE_TEXT,
             "full": "❌ میز پر شده.",
             "insufficient_balance": "❌ موجودیت برای مبلغ شرط این میز کافی نیست.",
             "not_found": "❌ این میز پیدا نشد.",
@@ -3476,8 +3493,6 @@ async def on_slot_dice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         return  # a forwarded/inline dice keeps its old value — not a throw
     if msg.dice.emoji not in services.GAME_EMOJI.values():
         return
-    if msg.reply_to_message is None:
-        return
     # Banned users cannot spin.
     if await db.is_banned(int(update.effective_user.id)):
         await msg.reply_text(BANNED_TEXT, entities=_ents(BANNED_TEXT))
@@ -3489,18 +3504,48 @@ async def on_slot_dice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     user = await _ensure_user(update)
     user_id = int(user["telegram_id"])
     chat_id = update.effective_chat.id
-    table_message_id = msg.reply_to_message.message_id
-    table = await db.get_table_by_message(chat_id, table_message_id)
-    if table is None or table["status"] != "playing":
-        return
+    table = None
+    if msg.reply_to_message is not None:
+        table = await db.get_table_by_message(
+            chat_id, msg.reply_to_message.message_id)
+    if table is None:
+        # Fallback (Saeed 2026-12-18: «وقتی اسلات ریپلای میزنی
+        # روشون نمیخونه»): the reply target did not match the stored
+        # table_message_id (panel edited into the table, announcement
+        # replied to, or no reply at all). With one active table per
+        # player, the thrower's own 'playing' table whose game emoji
+        # matches is unambiguous — the value is Telegram-generated and
+        # record_spin/set_player_score still enforce one throw each,
+        # so this cannot be forged or double-counted.
+        mine = [t for t in await db.get_playing_tables_for_user(
+                    chat_id, user_id)
+                if services.GAME_EMOJI.get(t.get("game") or "wheel")
+                == msg.dice.emoji]
+        if len(mine) == 1:
+            table = mine[0]
+            log.info("dice fallback: user %s emoji %s -> table %s",
+                     user_id, msg.dice.emoji, table["id"])
+        else:
+            log.info("dice ignored: user %s emoji %s, no matching "
+                     "playing table (reply=%s, candidates=%d)",
+                     user_id, msg.dice.emoji,
+                     bool(msg.reply_to_message), len(mine))
+            return
     game = table.get("game") or "wheel"
-    if services.GAME_EMOJI.get(game) != msg.dice.emoji:
-        return  # each table only accepts its own game emoji
     table_id = table["id"]
     players = await db.get_players(table_id)
     me = next((p for p in players if int(p["user_id"]) == user_id), None)
     if me is None:
         return  # not a player at this table — ignore
+    if table["status"] != "playing":
+        text = "⏰ این میز دیگه در حال بازی نیست؛ پرتابت حساب نشد."
+        await msg.reply_text(text, entities=_ents(text))
+        return
+    if services.GAME_EMOJI.get(game) != msg.dice.emoji:
+        emoji = services.GAME_EMOJI.get(game, "🎰")
+        text = f"این میز {emoji} می‌خواد، نه {msg.dice.emoji}؛ پرتابت حساب نشد."
+        await msg.reply_text(text, entities=_ents(text))
+        return
     if len(me["rounds"]) >= ROUNDS_PER_PLAYER:
         emoji = services.GAME_EMOJI.get(game, "🎰")
         await msg.reply_text(f"تو قبلاً بازی کردی! {emoji}", entities=_ents(f"تو قبلاً بازی کردی! {emoji}"))
@@ -3798,10 +3843,13 @@ async def _private_setup_reply(update, context, text_override=None,
             int(group_chat_id), user_id, "2", amount,
             panel_message_id=state.get("panel_message_id"),
             game=game, coin_side=coin_side)
-    except ValueError:
-        await _pv_reply(update, context, state,
-                        _insufficient_text(int(user["balance"])),
-                        _charge_keyboard())
+    except ValueError as exc:
+        if str(exc) == "already_at_table":
+            await _pv_reply(update, context, state, ALREADY_AT_TABLE_TEXT)
+        else:
+            await _pv_reply(update, context, state,
+                            _insufficient_text(int(user["balance"])),
+                            _charge_keyboard())
         return True
     await rds.get_redis().delete(f"private_setup:{user_id}")
     await rds.get_redis().set(
@@ -3862,7 +3910,9 @@ async def _private_password_reply(update, context) -> bool:
     async with rds.user_lock(user_id):
         ok, reason = await db.join_table(table_id, user_id, state.get("team"))
     if not ok:
-        if reason == "insufficient_balance":
+        if reason == "already_at_table":
+            await _pv_reply(update, context, state, ALREADY_AT_TABLE_TEXT)
+        elif reason == "insufficient_balance":
             await _pv_reply(update, context, state,
                             _insufficient_text(int(user["balance"])),
                             _charge_keyboard())

@@ -644,6 +644,17 @@ def _table_dict(row: asyncpg.Record) -> dict:
     return d
 
 
+async def _active_table_id(conn, user_id: int):
+    """Id of the user's one active (open/playing) table, or None.
+    Saeed 2026-12-18: «یه بازیکن نباید همزمان بتونه تو ۲ تا میز
+    بشینه وقتی بازیش تموم بتونه بره میز بعدی»."""
+    return await conn.fetchval(
+        "SELECT t.id FROM tables t"
+        " JOIN table_players p ON p.table_id = t.id"
+        " WHERE p.user_id = $1 AND t.status IN ('open', 'playing')"
+        " ORDER BY t.created_at LIMIT 1", user_id)
+
+
 async def create_table(chat_id: int, creator_id: int, mode: str, entry: int,
                        panel_message_id: int | None = None,
                        game: str = "wheel",
@@ -660,6 +671,13 @@ async def create_table(chat_id: int, creator_id: int, mode: str, entry: int,
     expires_at = datetime.now(timezone.utc).timestamp() + settings.table_ttl_seconds
     async with pool().acquire() as conn:
         async with conn.transaction():
+            # One active table per player, race-safe: serialize this
+            # user's create/join, then refuse a second active table
+            # BEFORE any deduction.
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock($1)", creator_id)
+            if await _active_table_id(conn, creator_id) is not None:
+                raise ValueError("already_at_table")
             # Deduct first — if this fails the table is never created.
             row = await conn.fetchrow(
                 "UPDATE users SET balance = balance - $2, updated_at = now()"
@@ -707,6 +725,20 @@ async def get_table_by_message(chat_id: int, message_id: int) -> dict | None:
             chat_id, message_id,
         )
         return _table_dict(row) if row else None
+
+
+async def get_playing_tables_for_user(chat_id: int, user_id: int) -> list[dict]:
+    """The user's 'playing' tables in this chat — dice fallback when
+    the reply target does not match table_message_id (panel edited /
+    announcement replied to), so a real throw is never silently lost."""
+    async with pool().acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT t.* FROM tables t"
+            " JOIN table_players p ON p.table_id = t.id"
+            " WHERE t.chat_id = $1 AND p.user_id = $2"
+            " AND t.status = 'playing' ORDER BY t.created_at",
+            chat_id, user_id)
+        return [_table_dict(r) for r in rows]
 
 
 async def get_players(table_id: str) -> list[dict]:
@@ -757,6 +789,12 @@ async def join_table(table_id: str, user_id: int,
             )
             if existing:
                 return False, "already_joined"
+            # One active table per player (Saeed 2026-12-18): refuse
+            # joining a second table while another is open/playing.
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock($1)", user_id)
+            if await _active_table_id(conn, user_id) is not None:
+                return False, "already_at_table"
             count = await conn.fetchval(
                 "SELECT count(*) FROM table_players WHERE table_id = $1", UUID(table_id)
             )
