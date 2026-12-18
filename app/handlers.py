@@ -3319,6 +3319,33 @@ def _table_keyboard(table: dict) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(rows)
 
 
+def _playing_table_keyboard(table: dict) -> InlineKeyboardMarkup:
+    """Buttons under a STARTED table (players joined, status playing).
+
+    Saeed 2026-12-18 msg 2394: «وقتی میز قمار شروع میشه و بازیکن ها
+    عضو شدن تو میز ی دکمه پایین میز براشون بیاد کپی ایموجی 🎰 ...
+    برای هر بازی ایموجی خودش رو دکمه پایین بیاد و برای بازیکن ها
+    وقتی کپی میکنن ایموجی ساده براشون بیاد تو کلیپ بردشون ولی رو
+    دکمه پریمیوم باشه». So the button shows the game's PREMIUM emoji
+    as its icon (concept names match the game keys: wheel/dice/
+    bowling/basketball/dart) while copy_text carries only the PLAIN
+    unicode game emoji — one tap puts 🎰/🎲/🎳/🏀/🎯 on the player's
+    clipboard to paste as the reply throw. The label itself carries
+    no plain emoji, so nothing renders non-premium on the button.
+    Coin has no throw emoji (auto-flip), so it gets no copy button.
+    «بستن میز» stays: creator may still cancel until first throw.
+    """
+    rows = []
+    game = table.get("game") or "wheel"
+    plain = services.GAME_EMOJI.get(game)
+    if plain:
+        rows.append([_copy_btn("کپی ایموجی", plain, style="success",
+                               emoji=game)])
+    rows.append([_btn("⛔ بستن میز", f"table:cancel:{table['id']}",
+                      style="danger")])
+    return InlineKeyboardMarkup(rows)
+
+
 async def _send_table(update: Update, context: ContextTypes.DEFAULT_TYPE, table: dict) -> None:
     """Show the table — in the SAME panel it was set up in.
 
@@ -3357,12 +3384,11 @@ async def _refresh_table(context: ContextTypes.DEFAULT_TYPE, table: dict,
     if table["status"] == "open":
         keyboard = _table_keyboard(table)
     elif table["status"] == "playing":
-        # No spin button: the spin IS replying to this message with 🎰.
-        # Keep «بستن میز»: creator may still cancel until first throw
-        # (Saeed, 2026-12-14 — filled table said «بازی شروع شده»).
-        keyboard = InlineKeyboardMarkup([[
-            _btn("⛔ بستن میز", f"table:cancel:{table['id']}",
-                 style="danger")]])
+        # No spin button: the spin IS replying to this message with
+        # the game emoji. «کپی ایموجی» (premium icon, plain emoji to
+        # clipboard, Saeed 2026-12-18 msg 2394) + «بستن میز» (creator
+        # may still cancel until first throw, 2026-12-14).
+        keyboard = _playing_table_keyboard(table)
     if extra_text:
         # Finished result REPLACES the whole main panel (Saeed
         # 2026-12-18 msg 2285 forwarded a bowling tie showing the
