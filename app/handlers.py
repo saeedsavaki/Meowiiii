@@ -493,8 +493,6 @@ async def _admin_add_reply(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         return False
     if state.get("panel_message_id") != msg.reply_to_message.message_id:
         return False
-    if not _is_owner(user_id):
-        return False  # adding admins is owner-only (final audit)
     target = _parse_amount(msg.text.strip())
     panel_id = state.get("panel_message_id")
     if target is None:
@@ -674,14 +672,12 @@ async def _admin_ticket_reply(update: Update, context: ContextTypes.DEFAULT_TYPE
 
 async def _admin_list_keyboard(admins: list[dict],
                                is_owner: bool = False) -> InlineKeyboardMarkup:
-    # Add/remove admin buttons are owner-only (final audit
-    # 2026-12-18): an admin must not mint more admins.
-    rows = []
-    if is_owner:
-        rows.append([_btn("➕ اضافه کردن ادمین", "admin:add", style="success")])
-        for a in admins:
-            rows.append([_btn(f"🗑️ حذف {a['telegram_id']}",
-                              f"admin:rm:{a['telegram_id']}", style="danger")])
+    # Add/remove admin stays open to admins (Saeed 2026-12-18:
+    # «اضافه کردن ادمین بمونه» — reverted from the final audit).
+    rows = [[_btn("➕ اضافه کردن ادمین", "admin:add", style="success")]]
+    for a in admins:
+        rows.append([_btn(f"🗑️ حذف {a['telegram_id']}",
+                          f"admin:rm:{a['telegram_id']}", style="danger")])
     rows.append([_btn("⬅️ برگرد", "admin:back")])
     return InlineKeyboardMarkup(rows)
 
@@ -1037,10 +1033,6 @@ async def _on_admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE,
         return
 
     if data == "admin:add":
-        if not _is_owner(user_id):
-            await query.answer("⛔ فقط مالک می‌تونه ادمین اضافه کنه.",
-                               show_alert=True)
-            return
         await query.answer()
         await query.edit_message_text(text="👑 اضافه کردن ادمین\n\n"
                  "آیدی عددی تلگرام ادمین جدید رو در جواب همین پیام بفرست.\n"
@@ -1315,10 +1307,6 @@ async def _on_admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE,
         return
 
     if data.startswith("admin:rm:"):
-        if not _is_owner(user_id):
-            await query.answer("⛔ فقط مالک می‌تونه ادمین حذف کنه.",
-                               show_alert=True)
-            return
         target = _parse_amount(data.split(":")[-1])
         if target is None:
             await query.answer("❌ آیدی نامعتبر", show_alert=True)

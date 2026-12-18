@@ -7,8 +7,9 @@ Holes closed here:
   owner typed-amount auto-credit without readable proof;
 - private-table password typed visibly in the group (creation
   and join), unlimited password guesses;
-- admins approving/rejecting withdrawals and adding/removing
-  admins;
+- admins approving/rejecting withdrawals (add/remove admin was
+  reverted the same day at Saeed's correction: «اضافه کردن ادمین
+  بمونه» — admins can add/remove admins again);
 - registering another player's account (chain-less panel reply,
   hand-typed number);
 - banned users depositing / joining private tables via the
@@ -111,17 +112,21 @@ class AdminOwnerOnly(unittest.TestCase):
         kb = seg("def _withdrawals_keyboard", "async def _show_withdrawals")
         self.assertIn("if is_owner and not r.get", kb)
 
-    def test_add_remove_admin_owner_only(self):
+    def test_add_remove_admin_open_to_admins(self):
+        # Saeed 2026-12-18: «اضافه کردن ادمین بمونه» — no owner
+        # guard on add/remove admin (panel itself is admin-gated).
         s = seg("async def _admin_add_reply", "async def _admin_reply_state")
-        self.assertIn("if not _is_owner(user_id):", s)
-        self.assertLess(s.index("_is_owner"), s.index("db.add_admin"))
+        self.assertNotIn("_is_owner", s)
+        self.assertIn("db.add_admin", s)
         for marker, nxt in (('data == "admin:add"', 'data == "admin:withdrawals"'),
                             ('data.startswith("admin:rm:")', "await query.answer()")):
             s = seg(marker, nxt)
-            self.assertIn("if not _is_owner(user_id):", s, marker)
+            self.assertNotIn("if not _is_owner(user_id):", s, marker)
         kb = seg("async def _admin_list_keyboard",
                  "def _withdrawals_keyboard")
-        self.assertIn("if is_owner:", kb)
+        self.assertNotIn("if is_owner:", kb)
+        self.assertIn('"admin:add"', kb)
+        self.assertIn("admin:rm:", kb)
 
 
 class RegistrationAndBans(unittest.TestCase):
