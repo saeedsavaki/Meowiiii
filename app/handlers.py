@@ -941,9 +941,21 @@ async def _on_admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE,
         # Manual deposit approval (Saeed, 2026-12-15): player typed
         # «ثبت تراکنش <مبلغ>» because the Meowie guide panel text is
         # what reaches the bot, not the receipt. Owner approves in PV.
+        # Manual deposit approval is OWNER-only, even though the
+        # button is only ever sent to his PV (defence in depth:
+        # other admins approve withdrawals, never mint deposits).
+        if not _is_owner(user_id):
+            await query.answer("⛔ فقط مالک می‌تونه واریز رو تایید کنه.",
+                               show_alert=True)
+            return
         parts = data.split(":")
+        if len(parts) < 6 or parts[2] not in ("ok", "no") \
+                or not parts[3].isdigit() or not parts[4].isdigit() \
+                or int(parts[4]) < settings.min_entry or not parts[5]:
+            await query.answer("❌ درخواست نامعتبر", show_alert=True)
+            return
         action, target_id, dep_amount = parts[2], int(parts[3]), int(parts[4])
-        key = parts[5] if len(parts) > 5 else ""
+        key = parts[5]
         done = await rds.get_redis().set(
             f"dep_done:{key}", "1", nx=True, ex=86400)
         if not done:
@@ -2044,11 +2056,20 @@ def _deposit_tx_identity(panel_text: str, amount: int,
         rules.deposit_datetime_text(panel_text)
     if not occurred:
         return None, 1
-    source = (latest or {}).get("source_account") or str(telegram_id)
+    # Source must come from the panel/receipt itself. Falling back
+    # to the claimer's telegram_id made the tx_key claimer-specific:
+    # a second claimer on the same receipt got a different key and
+    # credited again (no per-message unique constraint anymore).
+    # No identifiable source -> (None, 1): per-message guard.
+    source = (latest or {}).get("source_account") or \
+        rules.deposit_receipt_payer(
+            panel_text, settings.bank_account_number).get("account")
+    if not source:
+        return None, 1
     limit = sum(1 for e in entries
                 if e["amount"] == amount
                 and e["occurred_at"] == occurred
-                and (e.get("source_account") or str(telegram_id)) == source)
+                and e.get("source_account") == source)
     import hashlib as _hl
     key = _hl.sha256(
         f"{source}|445566778899|{amount}|{occurred}".encode()
@@ -2074,14 +2095,48 @@ def _receipt_payer_matches(panel_text: str, user: dict) -> bool:
     if payer.get("username") and user.get("username") and \
             payer["username"].lower() == str(user["username"]).lower():
         return True
-    if payer.get("account") and user.get("bank_account") and \
-            payer["account"] == str(user["bank_account"]):
-        return True
+    if payer.get("account"):
+        # Strong identity present: name alone must NOT match —
+        # anyone can rename themselves to the payer's name and
+        # steal the receipt (audit 2026-12-18, second pass).
+        return bool(user.get("bank_account")) and \
+            payer["account"] == str(user["bank_account"])
     if payer.get("name") and user.get("first_name"):
         norm = lambda t: " ".join(str(t).replace("ي", "ی").replace("ك", "ک").split())
         if norm(payer["name"]) == norm(user["first_name"]):
             return True
     return False
+
+
+def _panel_owner_mismatch(panel_msg, user_id: int) -> bool:
+    """True when a Meowie panel/receipt visibly belongs to someone
+    else: Meowie replies to the requesting player's message, so a
+    human reply_to author who is not the claimer = not their panel.
+    No reply chain = unknown, not a mismatch (old behaviour)."""
+    if panel_msg is None:
+        return False
+    src_msg = getattr(panel_msg, "reply_to_message", None)
+    src = getattr(src_msg, "from_user", None) if src_msg else None
+    return bool(src is not None and not src.is_bot
+                and int(src.id) != int(user_id))
+
+
+def _panel_source_ok(panel_text: str, user: dict) -> bool:
+    """Transactions-panel claims: the latest entry's source account
+    must be the claimer's registered account. Replying to another
+    player's «تراکنش‌های اخیر» panel in the group used to credit
+    the replier (the receipt payer parser finds no payer on a
+    panel, so it matched anyone) — audit 2026-12-18, second pass.
+    Non-panel receipts (no entries) pass here; payer/owner checks
+    guard those."""
+    entries = (rules.deposit_transactions_entries(
+                   panel_text, settings.bank_account_number)
+               or rules.deposit_transactions_entries(
+                   panel_text, "445566778899"))
+    if not entries:
+        return True
+    source = entries[0].get("source_account")
+    return bool(source) and str(user.get("bank_account") or "") == source
 
 
 async def _auto_charge_receipt(update: Update,
@@ -2125,6 +2180,8 @@ async def _auto_charge_receipt(update: Update,
                 return False
             user = await db.ensure_user(
                 src.id, src.username, src.first_name)
+    if user is not None and not _panel_source_ok(msg.text, user):
+        return False
     if user is None:
         note = ("💰 رسید واریز رو دیدم ولی پرداخت‌کننده از روی رسید "
                 "مشخص نیست. پرداخت‌کننده روی همین رسید ریپلای بزنه "
@@ -2177,7 +2234,9 @@ async def _claim_receipt_reply(update: Update,
     if amount is None or amount < settings.min_entry:
         return False
     user = await _ensure_user(update)
-    if user is None or not _receipt_payer_matches(receipt.text, user):
+    if user is None or not _receipt_payer_matches(receipt.text, user) \
+            or _panel_owner_mismatch(receipt, int(user["telegram_id"])) \
+            or not _panel_source_ok(receipt.text, user):
         return False
     new_balance = await db.claim_deposit(
         int(user["telegram_id"]), msg.chat_id, receipt.message_id, amount,
@@ -2386,7 +2445,9 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         await msg.reply_text(
             f"❌ حداقل واریز {fmt(settings.min_entry)} میو پوینت است.", entities=_ents(f"❌ حداقل واریز {fmt(settings.min_entry)} میو پوینت است."))
         return
-    if not _receipt_payer_matches(receipt.text or "", user):
+    if not _receipt_payer_matches(receipt.text or "", user) \
+            or _panel_owner_mismatch(receipt, int(user["telegram_id"])) \
+            or not _panel_source_ok(receipt.text or "", user):
         await msg.reply_text(
             "❌ این رسید به اسم/حساب تو نیست؛ فقط پرداخت‌کننده می‌تونه "
             "ثبتش کنه. اگه شماره حسابت رو ثبت نکردی، اول از «بانک» ⬅️ "
@@ -2466,7 +2527,9 @@ async def register_account_cmd(update: Update,
     # counts — replying to any typed message let a player register
     # ANOTHER player's account number as their own and then claim
     # that player's forwarded deposit panel.
-    if replied is not None and _is_bank_bot(replied.from_user):
+    if replied is not None and _is_bank_bot(replied.from_user) \
+            and not _panel_owner_mismatch(
+                replied, int(user["telegram_id"])):
         panel_text = replied.text or replied.caption or ""
     account = _account_from_panel(panel_text) if panel_text else None
     if account is None:
@@ -3368,6 +3431,10 @@ async def on_slot_dice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         return
     if not await _player_allowed(update):
         return
+    if getattr(msg, "forward_origin", None) is not None \
+            or getattr(msg, "forward_from", None) is not None \
+            or getattr(msg, "via_bot", None) is not None:
+        return  # a forwarded/inline dice keeps its old value — not a throw
     if msg.dice.emoji not in services.GAME_EMOJI.values():
         return
     if msg.reply_to_message is None:
@@ -3731,6 +3798,9 @@ async def _private_password_reply(update, context) -> bool:
     table = await db.get_table(table_id)
     if table:
         await _refresh_table(context, table)
+        if table["status"] == "playing" and \
+                (table.get("game") or "wheel") == "coin":
+            await _flip_coin(context, table)
     return True
 
 
@@ -3816,6 +3886,14 @@ async def _forwarded_panel_claim(update: Update,
     if user is None:
         return False
     source = entry.get("source_account")
+    if not source:
+        # No identifiable source account = cannot prove it is the
+        # forwarder's own deposit; forwarding someone else's panel
+        # must not credit (audit 2026-12-18, second pass).
+        err = ("❌ شماره حساب مبدا تو این پنل مشخص نیست؛ "
+               "پنل کامل «تراکنش های اخیر» خودت رو فوروارد کن.")
+        await msg.reply_text(err, entities=_ents(err))
+        return True
     if source and user.get("bank_account") and \
             str(user["bank_account"]) != source:
         err = "❌ این پنل مال حساب ثبت‌شده تو نیست."

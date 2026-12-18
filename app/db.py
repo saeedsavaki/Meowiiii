@@ -255,7 +255,7 @@ async def ensure_user(telegram_id: int, username: str | None, first_name: str | 
         return dict(row)
 
 
-async def set_bank_account(telegram_id: int, account: str) -> None:
+async def set_bank_account(telegram_id: int, account: str) -> bool:
     """Save the player's own (registered) bank account number.
 
     Added 2026-12-11 ~18:06 Tehran for the «تغییر شماره حساب» button
@@ -263,12 +263,28 @@ async def set_bank_account(telegram_id: int, account: str) -> None:
     account — card-to-card must come from it — NOT the intermediary
     account (445566778899) shown in the deposit guide.
     """
+    if account in (settings.bank_account_number, "445566778899"):
+        return False  # the intermediary is never a player's own account
+    # SECURITY (audit 2026-12-18): one account = one player. A
+    # second player registering someone else's account number
+    # could claim that player's forwarded deposit panel first.
     async with pool().acquire() as conn:
-        await conn.execute(
-            "UPDATE users SET bank_account = $2, updated_at = now()"
-            " WHERE telegram_id = $1",
-            telegram_id, account,
-        )
+        async with conn.transaction():
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtext($1))",
+                f"bank_account:{account}")
+            owner = await conn.fetchval(
+                "SELECT telegram_id FROM users"
+                " WHERE bank_account = $1 AND telegram_id <> $2",
+                account, telegram_id)
+            if owner is not None:
+                return False
+            await conn.execute(
+                "UPDATE users SET bank_account = $2, updated_at = now()"
+                " WHERE telegram_id = $1",
+                telegram_id, account,
+            )
+            return True
 
 
 async def get_balance(telegram_id: int) -> int:
@@ -339,11 +355,12 @@ async def find_user_by_payer(payer: dict) -> dict | None:
             if row:
                 return dict(row)
         if payer.get("account"):
+            # Account identified but unregistered: never fall back
+            # to a name match (rename spoof) — leave for manual claim.
             row = await conn.fetchrow(
                 "SELECT * FROM users WHERE bank_account = $1",
                 payer["account"])
-            if row:
-                return dict(row)
+            return dict(row) if row else None
         if payer.get("name"):
             rows = await conn.fetch(
                 "SELECT * FROM users WHERE first_name = $1",

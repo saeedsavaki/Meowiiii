@@ -86,6 +86,40 @@ def deposit_receipt_amount(panel_text: str, bank_account_number: str) -> int | N
             "خزانه | شارژ", "راهنمای واریز", "حداقل واریز",
             "ثبت تراکنش", "کمتر از مبلغ")):
         return None
+    # A «تراکنش‌های اخیر» PANEL is not a receipt: reading its first
+    # «مبلغ» line here would bypass the per-entry destination check
+    # in deposit_transactions_entries (alt-account / incoming first
+    # entry credited). Panels go through that parser only.
+    squashed = re.sub(r"[\s\u200c]+", "", norm)
+    if "تراکنش‌هایاخیر" in squashed or "تراکنشهایاخیر" in squashed:
+        return None
+    if "📥" in norm:
+        return None  # incoming transfer marker — never a deposit
+    # Destination must really be the intermediary (audit
+    # 2026-12-18, second pass): the account/name appearing only on
+    # the SENDER side (مبدا/فرستنده — e.g. a withdrawal payout FROM
+    # the intermediary to the player) is not a deposit, and a
+    # destination account that is some other number overrides a
+    # spoofed «به نام: Mmd mehdi» (anyone can rename themselves).
+    dest_accounts, dest_named, source_side = [], False, False
+    for line in norm.splitlines():
+        runs = [re.sub(r"\D", "", r) for r in
+                re.findall(r"(?<![\d,])\d(?:[ -]?\d){7,15}(?![\d,])", line)]
+        if "مقصد" in line or "گیرنده" in line:
+            dest_accounts += [r for r in runs if 8 <= len(r) <= 16]
+            dest_named = dest_named or "Mmd mehdi" in line
+        elif "به نام" in line and "Mmd mehdi" in line:
+            dest_named = True
+        if any(k in line for k in ("مبدا", "فرستنده", "پرداخت‌کننده",
+                                   "پرداخت کننده", "از حساب")) and \
+                (bank_account_number in re.sub(r"\D", "", line)
+                 or "Mmd mehdi" in line):
+            source_side = True
+    if dest_accounts and bank_account_number not in dest_accounts:
+        return None
+    if source_side and bank_account_number not in dest_accounts \
+            and not dest_named:
+        return None
     digits_only = re.sub(r"\D", "", norm)
     if bank_account_number not in digits_only and not (
             "Mmd mehdi" in norm and "کارت به کارت" in norm):
@@ -197,6 +231,18 @@ def deposit_transactions_entries(panel_text: str,
             continue
         if bank_account_number not in re.sub(r"\D", "", block_text) \
                 and "Mmd mehdi" not in block_text:
+            continue
+        # A shown destination account that is NOT the intermediary
+        # overrides the holder name: a player renamed «Mmd mehdi»
+        # receiving on their alt account must not credit (the name
+        # alone only counts when no destination number is shown).
+        dest_runs = []
+        for cand in block:
+            if "مقصد" in cand or "گیرنده" in cand:
+                dest_runs += [re.sub(r"\D", "", r) for r in re.findall(
+                    r"(?<![\d,])\d(?:[ -]?\d){7,15}(?![\d,])", cand)]
+        dest_runs = [r for r in dest_runs if 8 <= len(r) <= 16]
+        if dest_runs and bank_account_number not in dest_runs:
             continue
         amount = None
         # Amount may ride on the same line or a few lines below
