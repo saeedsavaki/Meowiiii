@@ -74,8 +74,11 @@ class MentionText(str):
 # Saeed 2026-12-18 msg 2168: the cat beside «کازینو میویی» is
 # replaced by the premium 🤘 he sent (6037594033755268168,
 # scoped in premium.py — the rules 🤘 keeps its own sticker).
+# Msg 2174: the 🎮 on the other side of the title is replaced
+# by the premium 🃏 he sent (5875308385238262342); the 🎮 on
+# the «همه بازی‌های کازینو» line below stays.
 ENTRY_TEXT = (
-    "🤘 کازینو میویی 🎮\n"
+    "🤘 کازینو میویی 🃏\n"
     "\n"
     "❗ لطفاً قمار مورد نظر را انتخاب کنید 👇\n"
     "\n"

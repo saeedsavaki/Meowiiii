@@ -63,8 +63,20 @@ class EntryPanel(unittest.TestCase):
         services_src = (ROOT / "app" / "services.py").read_text()
         seg = services_src.split("ENTRY_TEXT = (")[1]
         seg = seg.split("MENU_TEXT")[0]
-        self.assertIn('"🤘 کازینو میویی 🎮\\n"', seg)
+        self.assertIn('"🤘 کازینو میویی 🃏\\n"', seg)
         self.assertNotIn("🐱", seg)
+
+    def test_entry_joker_replaces_title_game(self):
+        # Saeed 2026-12-18 msg 2174: «🃏 اینم بیاد بجای بغل
+        # میویی» premium 5875308385238262342 — title's other
+        # side; the 🎮 all-games line below is unchanged.
+        config = (ROOT / "app" / "config.py").read_text()
+        self.assertIn('"5875308385238262342"', config)
+        services_src = (ROOT / "app" / "services.py").read_text()
+        seg = services_src.split("ENTRY_TEXT = (")[1]
+        seg = seg.split("MENU_TEXT")[0]
+        self.assertIn('"🤘 کازینو میویی 🃏\\n"', seg)
+        self.assertIn('"🎮 همه بازی‌های کازینو\\n"', seg)
 
     @unittest.skipUnless(HAS_DEPS, "deps not installed")
     def test_entry_rock_entity_scoped(self):
@@ -72,6 +84,7 @@ class EntryPanel(unittest.TestCase):
         ents = premium.premium_entities(services.ENTRY_TEXT)
         ids = [e.custom_emoji_id for e in ents]
         self.assertIn("6037594033755268168", ids)
+        self.assertIn("5875308385238262342", ids)  # title 🃏
         self.assertNotIn("5818862056723455339", ids)  # old cat
         self.assertNotIn("6037086549009506161", ids)  # rules 🤘
         rules_ids = [e.custom_emoji_id

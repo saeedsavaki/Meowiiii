@@ -204,6 +204,12 @@ class Settings:
     # the rules-panel 🤘 keeps emoji_rule_bullet1 below.
     emoji_entry_rock: str = os.getenv(
         "EMOJI_ENTRY_ROCK", "6037594033755268168")
+    # Saeed 2026-12-18 msg 2174 sent this exact premium 🃏 for
+    # the other side of «کازینو میویی» in the entry panel title,
+    # replacing the 🎮 there («اینم بیاد بجای بغل میویی»); the
+    # 🎮 on the «همه بازی‌های کازینو» line keeps emoji_game.
+    emoji_entry_joker: str = os.getenv(
+        "EMOJI_ENTRY_JOKER", "5875308385238262342")
     # Added 2026-12-14 at Saeed's request («یه سری علامتا هنوز پریم
     # نیست»): the rest of the UI symbols, taken from the packs he
     # already sent (MeowieQ / MeowieeeQ in emoji_ids_casino.json).
