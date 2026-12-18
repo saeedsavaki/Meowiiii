@@ -178,7 +178,26 @@ def deposit_transactions_entries(panel_text: str,
             continue
         if "کارت به کارت" not in line and "کارت‌به‌کارت" not in line:
             continue
-        block = lines[i:i + 8]
+        # Block ends at the next entry so a neighbouring transfer's
+        # destination/amount/date can never bleed into this one.
+        block = []
+        for cand in lines[i:i + 8]:
+            if block and ("کارت به کارت" in cand
+                          or "کارت‌به‌کارت" in cand):
+                break
+            block.append(cand)
+        # SECURITY (audit 2026-12-18): the destination must be the
+        # intermediary IN THIS ENTRY. Before, the account only had
+        # to appear somewhere in the panel, so a big transfer to
+        # the player's own alt account listed above an old small
+        # intermediary transfer credited in full for free. An
+        # incoming transfer (📥) is not a deposit either.
+        block_text = "\n".join(block)
+        if "📥" in line:
+            continue
+        if bank_account_number not in re.sub(r"\D", "", block_text) \
+                and "Mmd mehdi" not in block_text:
+            continue
         amount = None
         # Amount may ride on the same line or a few lines below
         # (real panel: کارت به کارت / مقصد / به نام / مبلغ انتقال یافته).

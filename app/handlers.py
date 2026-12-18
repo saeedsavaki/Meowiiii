@@ -345,6 +345,30 @@ def _ents(text: str, code: tuple[str, ...] = (), mentions=None) -> list:
             + mention_entities(text, mentions))
 
 
+async def _edit_reply_panel(update, context, panel_message_id, text,
+                            keyboard=None) -> None:
+    """Show a flow result/error by editing its own panel in place
+    (Saeed's rule: nothing opens a separate panel). Only if that
+    panel is gone/uneditable fall back to a reply, so a charge or
+    confirmation notice is never silently lost."""
+    if panel_message_id is not None:
+        try:
+            await context.bot.edit_message_text(
+                chat_id=update.effective_chat.id,
+                message_id=int(panel_message_id), text=text,
+                reply_markup=keyboard, entities=_ents(text))
+            return
+        except Exception:
+            pass
+    await update.message.reply_text(
+        text, reply_markup=keyboard, entities=_ents(text))
+
+
+def _back_keyboard(callback: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        [[_btn("⬅️ برگرد", callback, style="danger")]])
+
+
 # --- /start, /help -----------------------------------------------------------
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -462,18 +486,23 @@ async def _admin_add_reply(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     if not await _admin_allowed(update):
         return False
     target = _parse_amount(msg.text.strip())
+    panel_id = state.get("panel_message_id")
     if target is None:
-        await msg.reply_text("❌ آیدی تلگرام باید فقط عدد باشه، مثلاً 123456789", entities=_ents("❌ آیدی تلگرام باید فقط عدد باشه، مثلاً 123456789"))
+        await _edit_reply_panel(update, context, panel_id,
+            "❌ آیدی تلگرام باید فقط عدد باشه، مثلاً 123456789\nدوباره در جواب همین پنل بفرست 👇",
+            _back_keyboard("admin:list"))
         return True
     if target == settings.owner_id:
-        await msg.reply_text("👑 این آیدی خود مالکه، همیشه ادمینه و نیازی به اضافه کردن نیست.", entities=_ents("👑 این آیدی خود مالکه، همیشه ادمینه و نیازی به اضافه کردن نیست."))
+        await _edit_reply_panel(update, context, panel_id,
+            "👑 این آیدی خود مالکه، همیشه ادمینه و نیازی به اضافه کردن نیست.",
+            _back_keyboard("admin:list"))
         return True
     added = await db.add_admin(target, user_id)
     await rds.get_redis().delete(f"admin_add:{chat_id}:{user_id}")
-    if added:
-        await msg.reply_text(f"✅ ادمین اضافه شد: {target}", entities=_ents(f"✅ ادمین اضافه شد: {target}"))
-    else:
-        await msg.reply_text(f"کاربر {target} قبلاً ادمین بود.", entities=_ents(f"کاربر {target} قبلاً ادمین بود."))
+    await _edit_reply_panel(update, context, panel_id,
+        f"✅ ادمین اضافه شد: {target}" if added
+        else f"کاربر {target} قبلاً ادمین بود.",
+        _back_keyboard("admin:list"))
     return True
 
 
@@ -513,17 +542,22 @@ async def _admin_lookup_reply(update: Update, context: ContextTypes.DEFAULT_TYPE
     msg = update.message
     target = _parse_amount(msg.text.strip())
     if target is None:
-        await msg.reply_text("❌ آیدی تلگرام باید فقط عدد باشه، مثلاً 123456789", entities=_ents("❌ آیدی تلگرام باید فقط عدد باشه، مثلاً 123456789"))
+        await _edit_reply_panel(update, context, state.get("panel_message_id"),
+            "❌ آیدی تلگرام باید فقط عدد باشه، مثلاً 123456789\nدوباره در جواب همین پنل بفرست 👇",
+            _back_keyboard("admin:back"))
         return True
     stats = await db.user_stats(target)
     chat_id = update.effective_chat.id
     user_id = int(update.effective_user.id)
     await rds.get_redis().delete(f"admin_lookup:{chat_id}:{user_id}")
     if stats is None:
-        await msg.reply_text(f"❌ کاربر {target} پیدا نشد — هنوز بات رو استفاده نکرده.", entities=_ents(f"❌ کاربر {target} پیدا نشد — هنوز بات رو استفاده نکرده."))
+        await _edit_reply_panel(update, context, state.get("panel_message_id"),
+            f"❌ کاربر {target} پیدا نشد — هنوز بات رو استفاده نکرده.",
+            _back_keyboard("admin:back"))
         return True
     _utext = services.admin_user_text(stats)
-    await msg.reply_text(_utext, entities=_ents(_utext))
+    await _edit_reply_panel(update, context, state.get("panel_message_id"),
+                            _utext, _back_keyboard("admin:back"))
     return True
 
 
@@ -552,18 +586,13 @@ async def _admin_bcast_reply(update: Update, context: ContextTypes.DEFAULT_TYPE)
         [_btn("✅ ارسال به همه", "admin:bcast:send", style="success")],
         [_btn("❌ لغو", "admin:bcast:cancel")],
     ])
-    await msg.reply_text(
-        "📣 پیش‌نمایش پیام همگانی\n"
-        "➖➖➖➖➖➖➖➖➖➖\n"
-        f"{text}\n"
-        "➖➖➖➖➖➖➖➖➖➖\n"
-        "مطمئنی؟ بعد از ارسال دیگه نمی‌شه پسش گرفت.",
-        reply_markup=keyboard,
-    entities=_ents("📣 پیش‌نمایش پیام همگانی\n"
-        "➖➖➖➖➖➖➖➖➖➖\n"
-        f"{text}\n"
-        "➖➖➖➖➖➖➖➖➖➖\n"
-        "مطمئنی؟ بعد از ارسال دیگه نمی‌شه پسش گرفت."))
+    preview = ("📣 پیش‌نمایش پیام همگانی\n"
+               "➖➖➖➖➖➖➖➖➖➖\n"
+               f"{text}\n"
+               "➖➖➖➖➖➖➖➖➖➖\n"
+               "مطمئنی؟ بعد از ارسال دیگه نمی‌شه پسش گرفت.")
+    await _edit_reply_panel(update, context, state.get("panel_message_id"),
+                            preview, keyboard)
     return True
 
 
@@ -581,23 +610,24 @@ async def _admin_ban_reply(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     parts = msg.text.strip().split(None, 1)
     target = _parse_amount(parts[0]) if parts else None
     if target is None:
-        await msg.reply_text("❌ آیدی تلگرام باید فقط عدد باشه، مثلاً 123456789", entities=_ents("❌ آیدی تلگرام باید فقط عدد باشه، مثلاً 123456789"))
+        await _edit_reply_panel(update, context, state.get("panel_message_id"),
+            "❌ آیدی تلگرام باید فقط عدد باشه، مثلاً 123456789\nدوباره در جواب همین پنل بفرست 👇",
+            _back_keyboard("admin:bans"))
         return True
     reason = parts[1].strip() if len(parts) > 1 else None
     chat_id = update.effective_chat.id
     user_id = int(update.effective_user.id)
     if target == settings.owner_id:
-        await msg.reply_text("👑 مالک رو نمی‌شه مسدود کرد.", entities=_ents("👑 مالک رو نمی‌شه مسدود کرد."))
+        await _edit_reply_panel(update, context, state.get("panel_message_id"),
+            "👑 مالک رو نمی‌شه مسدود کرد.", _back_keyboard("admin:bans"))
         return True
     banned = await db.ban_user(target, user_id, reason)
     await rds.get_redis().delete(f"admin_ban:{chat_id}:{user_id}")
-    if banned:
-        await msg.reply_text(
-            f"کاربر {target} مسدود شد."
-            + (f"\nدلیل: {reason}" if reason else ""), entities=_ents(f"کاربر {target} مسدود شد."
-            + (f"\nدلیل: {reason}" if reason else "")))
-    else:
-        await msg.reply_text(f"کاربر {target} قبلاً مسدود بود.", entities=_ents(f"کاربر {target} قبلاً مسدود بود."))
+    await _edit_reply_panel(update, context, state.get("panel_message_id"),
+        (f"کاربر {target} مسدود شد."
+         + (f"\nدلیل: {reason}" if reason else "")) if banned
+        else f"کاربر {target} قبلاً مسدود بود.",
+        _back_keyboard("admin:bans"))
     return True
 
 
@@ -614,7 +644,9 @@ async def _admin_ticket_reply(update: Update, context: ContextTypes.DEFAULT_TYPE
     await rds.get_redis().delete(f"admin_ticket:{chat_id}:{user_id}")
     ticket = await db.answer_ticket(int(state["ticket_id"]), user_id, msg.text.strip())
     if ticket is None:
-        await msg.reply_text("این تیکت قبلاً جواب داده یا بسته شده.", entities=_ents("این تیکت قبلاً جواب داده یا بسته شده."))
+        await _edit_reply_panel(update, context, state.get("panel_message_id"),
+            "این تیکت قبلاً جواب داده یا بسته شده.",
+            _back_keyboard("admin:tickets"))
         return True
     try:
         await context.bot.send_message(
@@ -624,7 +656,9 @@ async def _admin_ticket_reply(update: Update, context: ContextTypes.DEFAULT_TYPE
                  "➖➖➖➖➖➖➖➖➖➖\n" + msg.text.strip()))
     except Exception:
         pass
-    await msg.reply_text(f"✅ جواب تیکت #{ticket['id']} برای کاربر فرستاده شد.", entities=_ents(f"✅ جواب تیکت #{ticket['id']} برای کاربر فرستاده شد."))
+    await _edit_reply_panel(update, context, state.get("panel_message_id"),
+        f"✅ جواب تیکت #{ticket['id']} برای کاربر فرستاده شد.",
+        _back_keyboard("admin:tickets"))
     return True
 
 
@@ -708,16 +742,19 @@ async def _admin_fee_reply(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     await rds.get_redis().delete(f"admin_set_fee:{chat_id}:{user_id}")
     if text in ("حذف", "پاک", "حذف کن"):
         await db.set_withdraw_fee(None)
-        await msg.reply_text("💸 کارمزد برداشت ثابته: 250,000 میوپوینت", entities=_ents("💸 کارمزد برداشت ثابته: 250,000 میوپوینت"))
+        await _edit_reply_panel(update, context, state.get("panel_message_id"),
+            "💸 کارمزد برداشت ثابته: 250,000 میوپوینت",
+            _back_keyboard("admin:fees"))
         return True
     if not re.fullmatch(r"\d+%?", text):
-        await msg.reply_text(
+        await _edit_reply_panel(update, context, state.get("panel_message_id"),
             "❌ مقدار باید مبلغ ثابت باشه (مثلاً 50000) یا درصد (مثلاً 1%).\n"
-            "برای پاک کردن، «حذف» بفرست.", entities=_ents("❌ مقدار باید مبلغ ثابت باشه (مثلاً 50000) یا درصد (مثلاً 1%).\n"
-            "برای پاک کردن، «حذف» بفرست."))
+            "برای پاک کردن، «حذف» بفرست.", _back_keyboard("admin:fees"))
         return True
     await db.set_withdraw_fee(text)
-    await msg.reply_text("✅ کارمزد برداشت ثابته: 250,000 میوپوینت", entities=_ents("✅ کارمزد برداشت ثابته: 250,000 میوپوینت"))
+    await _edit_reply_panel(update, context, state.get("panel_message_id"),
+        "✅ کارمزد برداشت ثابته: 250,000 میوپوینت",
+        _back_keyboard("admin:fees"))
     return True
 
 
@@ -778,11 +815,13 @@ async def _admin_welcome_reply(update: Update,
     if text in ("حذف", "پاک", "حذف کن", "خاموش"):
         await db.set_setting("welcome_text", "")
         reply = "🗑️ خوش‌آمد خاموش شد؛ برای عضو جدید پیامی فرستاده نمی‌شه."
-        await msg.reply_text(reply, entities=_ents(reply))
+        await _edit_reply_panel(update, context, state.get("panel_message_id"),
+                                reply, _back_keyboard("admin:welcome"))
         return True
     await db.set_setting("welcome_text", text)
     reply = f"✅ متن خوش‌آمد تنظیم شد:\n{text}"
-    await msg.reply_text(reply, entities=_ents(reply))
+    await _edit_reply_panel(update, context, state.get("panel_message_id"),
+                            reply, _back_keyboard("admin:welcome"))
     return True
 
 
@@ -949,11 +988,10 @@ async def _on_admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE,
                   "متن جدید رو در جواب همین پیام بفرست.\n"
                   "{name} با اسم عضو جدید جایگزین می‌شه.\n"
                   "برای خاموش کردن، «حذف» بفرست.")
-        msg = await context.bot.send_message(
-            chat_id=chat_id, text=prompt, entities=_ents(prompt))
+        await query.edit_message_text(text=prompt, reply_markup=_back_keyboard("admin:welcome"), entities=_ents(prompt))
         await rds.get_redis().set(
             f"admin_set_welcome:{chat_id}:{user_id}",
-            json.dumps({"panel_message_id": msg.message_id}),
+            json.dumps({"panel_message_id": query.message.message_id}),
             ex=settings.table_ttl_seconds,
         )
         return
@@ -969,17 +1007,15 @@ async def _on_admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE,
 
     if data == "admin:add":
         await query.answer()
-        msg = await context.bot.send_message(
-            chat_id=chat_id,
-            text="👑 اضافه کردن ادمین\n\n"
+        await query.edit_message_text(text="👑 اضافه کردن ادمین\n\n"
                  "آیدی عددی تلگرام ادمین جدید رو در جواب همین پیام بفرست.\n"
                  "مثلاً 123456789",
-        entities=_ents("👑 اضافه کردن ادمین\n\n"
+        reply_markup=_back_keyboard("admin:list"), entities=_ents("👑 اضافه کردن ادمین\n\n"
                  "آیدی عددی تلگرام ادمین جدید رو در جواب همین پیام بفرست.\n"
                  "مثلاً 123456789"))
         await rds.get_redis().set(
             f"admin_add:{chat_id}:{user_id}",
-            json.dumps({"panel_message_id": msg.message_id}),
+            json.dumps({"panel_message_id": query.message.message_id}),
             ex=settings.table_ttl_seconds,
         )
         return
@@ -999,19 +1035,17 @@ async def _on_admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE,
         # add-admin / ban). The value is a raw string — fixed amount
         # (e.g. "50000") or percent (e.g. "1%") — stored as-is.
         await query.answer()
-        msg = await context.bot.send_message(
-            chat_id=chat_id,
-            text="💸 تنظیم کارمزد برداشت\n\n"
+        await query.edit_message_text(text="💸 تنظیم کارمزد برداشت\n\n"
                  "مقدار رو در جواب همین پیام بفرست — مبلغ ثابت\n"
                  "(مثلاً 50000) یا درصد (مثلاً 1%).\n"
                  "برای پاک کردن، «حذف» بفرست.",
-        entities=_ents("💸 تنظیم کارمزد برداشت\n\n"
+        reply_markup=_back_keyboard("admin:fees"), entities=_ents("💸 تنظیم کارمزد برداشت\n\n"
                  "مقدار رو در جواب همین پیام بفرست — مبلغ ثابت\n"
                  "(مثلاً 50000) یا درصد (مثلاً 1%).\n"
                  "برای پاک کردن، «حذف» بفرست."))
         await rds.get_redis().set(
             f"admin_set_fee:{chat_id}:{user_id}",
-            json.dumps({"panel_message_id": msg.message_id}),
+            json.dumps({"panel_message_id": query.message.message_id}),
             ex=settings.table_ttl_seconds,
         )
         return
@@ -1060,34 +1094,30 @@ async def _on_admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE,
 
     if data == "admin:lookup":
         await query.answer()
-        msg = await context.bot.send_message(
-            chat_id=chat_id,
-            text="🔍 جستجوی کاربر\n\n"
+        await query.edit_message_text(text="🔍 جستجوی کاربر\n\n"
                  "آیدی عددی تلگرام کاربر رو در جواب همین پیام بفرست.\n"
                  "مثلاً 123456789",
-        entities=_ents("🔍 جستجوی کاربر\n\n"
+        reply_markup=_back_keyboard("admin:back"), entities=_ents("🔍 جستجوی کاربر\n\n"
                  "آیدی عددی تلگرام کاربر رو در جواب همین پیام بفرست.\n"
                  "مثلاً 123456789"))
         await rds.get_redis().set(
             f"admin_lookup:{chat_id}:{user_id}",
-            json.dumps({"panel_message_id": msg.message_id}),
+            json.dumps({"panel_message_id": query.message.message_id}),
             ex=settings.table_ttl_seconds,
         )
         return
 
     if data == "admin:bcast":
         await query.answer()
-        msg = await context.bot.send_message(
-            chat_id=chat_id,
-            text="📣 پیام همگانی\n\n"
+        await query.edit_message_text(text="📣 پیام همگانی\n\n"
                  "متن پیام رو در جواب همین پیام بفرست.\n"
                  "قبل از ارسال، پیش‌نمایش رو با دکمه تایید نشونت می‌دم.",
-        entities=_ents("📣 پیام همگانی\n\n"
+        reply_markup=_back_keyboard("admin:back"), entities=_ents("📣 پیام همگانی\n\n"
                  "متن پیام رو در جواب همین پیام بفرست.\n"
                  "قبل از ارسال، پیش‌نمایش رو با دکمه تایید نشونت می‌دم."))
         await rds.get_redis().set(
             f"admin_bcast:{chat_id}:{user_id}",
-            json.dumps({"panel_message_id": msg.message_id}),
+            json.dumps({"panel_message_id": query.message.message_id}),
             ex=settings.table_ttl_seconds,
         )
         return
@@ -1147,19 +1177,17 @@ async def _on_admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE,
 
     if data == "admin:ban":
         await query.answer()
-        msg = await context.bot.send_message(
-            chat_id=chat_id,
-            text="مسدود کردن کاربر\n\n"
+        await query.edit_message_text(text="مسدود کردن کاربر\n\n"
                  "آیدی عددی تلگرام کاربر رو در جواب همین پیام بفرست.\n"
                  "می‌تونی دلیل رو هم بعدش بنویسی، مثلاً:\n"
                  "123456789 تقلب",
-        entities=_ents("مسدود کردن کاربر\n\n"
+        reply_markup=_back_keyboard("admin:bans"), entities=_ents("مسدود کردن کاربر\n\n"
                  "آیدی عددی تلگرام کاربر رو در جواب همین پیام بفرست.\n"
                  "می‌تونی دلیل رو هم بعدش بنویسی، مثلاً:\n"
                  "123456789 تقلب"))
         await rds.get_redis().set(
             f"admin_ban:{chat_id}:{user_id}",
-            json.dumps({"panel_message_id": msg.message_id}),
+            json.dumps({"panel_message_id": query.message.message_id}),
             ex=settings.table_ttl_seconds,
         )
         return
@@ -1190,14 +1218,12 @@ async def _on_admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE,
     if data.startswith("admin:ticket:answer:"):
         ticket_id = _parse_amount(data.split(":")[-1])
         await query.answer()
-        msg = await context.bot.send_message(
-            chat_id=chat_id,
-            text=f"جواب تیکت #{ticket_id}\n\nجوابت رو در جواب همین پیام بفرست؛"
-                 " مستقیم برای کاربر ارسال می‌شه.", entities=_ents(f"جواب تیکت #{ticket_id}\n\nجوابت رو در جواب همین پیام بفرست؛"
+        await query.edit_message_text(text=f"جواب تیکت #{ticket_id}\n\nجوابت رو در جواب همین پیام بفرست؛"
+                 " مستقیم برای کاربر ارسال می‌شه.", reply_markup=_back_keyboard("admin:tickets"), entities=_ents(f"جواب تیکت #{ticket_id}\n\nجوابت رو در جواب همین پیام بفرست؛"
                  " مستقیم برای کاربر ارسال می‌شه."))
         await rds.get_redis().set(
             f"admin_ticket:{chat_id}:{user_id}",
-            json.dumps({"panel_message_id": msg.message_id, "ticket_id": ticket_id}),
+            json.dumps({"panel_message_id": query.message.message_id, "ticket_id": ticket_id}),
             ex=settings.table_ttl_seconds)
         return
 
@@ -1670,19 +1696,20 @@ async def _mini_amount_reply(update: Update,
     amount = (int(user["balance"]) if _norm_digits(text) in ("همه", "all")
               else _parse_coin_amount(text))
     if amount is None:
-        await msg.reply_text(
-            "❌ مبلغ رو درست بفرست، مثلاً 5000000 یا 10م یا 10m",
-            entities=_ents(
-                "❌ مبلغ رو درست بفرست، مثلاً 5000000 یا 10م یا 10m"))
+        await _edit_reply_panel(
+            update, context, state.get("panel_message_id"),
+            "❌ مبلغ رو درست بفرست، مثلاً 5000000 یا 10م یا 10m\n"
+            "دوباره در جواب همین پنل بفرست 👇",
+            _mini_game_keyboard(game, state.get("coin_side")))
         return True
     error = await _create_mini_table(
         update, context, user, game, amount,
         int(state["panel_message_id"]), state.get("coin_side"))
     if error:
-        await msg.reply_text(
+        await _edit_reply_panel(
+            update, context, state.get("panel_message_id"),
             f"{error}\nیه مبلغ دیگه در جواب همون پنل بفرست 👇",
-            entities=_ents(
-                f"{error}\nیه مبلغ دیگه در جواب همون پنل بفرست 👇"))
+            _mini_game_keyboard(game, state.get("coin_side")))
     return True
 
 
@@ -1801,20 +1828,24 @@ async def _bank_withdraw_reply(update: Update, context: ContextTypes.DEFAULT_TYP
     if state.get("panel_message_id") != msg.reply_to_message.message_id:
         return False
     amount = _parse_coin_amount(msg.text.strip())
+    panel_id = state.get("panel_message_id")
     if amount is None:
-        await msg.reply_text("❌ مبلغ برداشت رو درست بفرست، مثلاً 5000000 یا 10م", entities=_ents("❌ مبلغ برداشت رو درست بفرست، مثلاً 5000000 یا 10م"))
+        await _edit_reply_panel(update, context, panel_id,
+            "❌ مبلغ برداشت رو درست بفرست، مثلاً 5000000 یا 10م\n"
+            "دوباره در جواب همین پنل بفرست 👇", _back_keyboard("bank:open"))
         return True
     if amount < settings.min_entry:
-        await msg.reply_text(
+        await _edit_reply_panel(update, context, panel_id,
             f"❌ حداقل برداشت {fmt(settings.min_entry)} میوپوینت است.\n"
-            "یه مبلغ بالاتر بفرست 👇", entities=_ents(f"❌ حداقل برداشت {fmt(settings.min_entry)} میوپوینت است.\n"
-            "یه مبلغ بالاتر بفرست 👇"))
+            "یه مبلغ بالاتر در جواب همین پنل بفرست 👇",
+            _back_keyboard("bank:open"))
         return True
     if amount > int(user["balance"]):
-        await msg.reply_text(
+        await _edit_reply_panel(update, context, panel_id,
             "❌ موجودیت برای این برداشت کافی نیست.\n"
-            f"موجودی حسابت: 💰 {fmt(int(user['balance']))}", entities=_ents("❌ موجودیت برای این برداشت کافی نیست.\n"
-            f"موجودی حسابت: 💰 {fmt(int(user['balance']))}"))
+            f"موجودی حسابت: 💰 {fmt(int(user['balance']))}\n"
+            "یه مبلغ کمتر در جواب همین پنل بفرست 👇",
+            _back_keyboard("bank:open"))
         return True
     # Claim the prompt atomically (GETDEL) BEFORE deducting: two
     # copies of the same reply racing each other must not deduct
@@ -1832,10 +1863,11 @@ async def _bank_withdraw_reply(update: Update, context: ContextTypes.DEFAULT_TYP
         await rds.get_redis().set(
             f"bank_withdraw:{chat_id}:{user_id}", claimed,
             ex=settings.table_ttl_seconds)
-        await msg.reply_text(
+        await _edit_reply_panel(update, context, panel_id,
             "❌ موجودیت برای این برداشت کافی نیست.\n"
-            f"موجودی حسابت: 💰 {fmt(int(user['balance']))}", entities=_ents("❌ موجودیت برای این برداشت کافی نیست.\n"
-            f"موجودی حسابت: 💰 {fmt(int(user['balance']))}"))
+            f"موجودی حسابت: 💰 {fmt(int(user['balance']))}\n"
+            "یه مبلغ کمتر در جواب همین پنل بفرست 👇",
+            _back_keyboard("bank:open"))
         return True
     # withdraw_deduct returns (new_balance, withdraw_no, fee_amount);
     # fee_amount is the fee frozen on the row at deduct time, so the
@@ -1912,18 +1944,22 @@ async def _bank_change_account_reply(update: Update, context: ContextTypes.DEFAU
         return False
     account = _norm_digits(msg.text.strip()).replace(" ", "").replace("-", "")
     if not re.fullmatch(r"\d{1,12}", account):
-        await msg.reply_text(
-            "❌ شماره حساب باید ۱ تا ۱۲ رقمی باشه، فقط عدد بفرست، مثلاً 037663870937", entities=_ents("❌ شماره حساب باید ۱ تا ۱۲ رقمی باشه، فقط عدد بفرست، مثلاً 037663870937"))
+        await _edit_reply_panel(update, context, state.get("panel_message_id"),
+            "❌ شماره حساب باید ۱ تا ۱۲ رقمی باشه، فقط عدد بفرست، مثلاً 037663870937\n"
+            "دوباره در جواب همین پنل بفرست 👇", _back_keyboard("bank:open"))
         return True
-    await db.set_bank_account(user_id, account)
+    if not await db.set_bank_account(user_id, account):
+        err = "❌ این شماره حساب قبلاً برای یه بازیکن دیگه ثبت شده."
+        await _edit_reply_panel(update, context, state.get("panel_message_id"),
+                                err, _back_keyboard("bank:open"))
+        return True
     await rds.get_redis().delete(f"bank_change_account:{chat_id}:{user_id}")
-    await msg.reply_text(
-        # Generic on purpose: Saeed 2026-12-12 ~00:02 — the account
-        # number must NOT appear in any bot text.
+    # Generic on purpose: Saeed 2026-12-12 ~00:02 — the account
+    # number must NOT appear in any bot text.
+    await _edit_reply_panel(update, context, state.get("panel_message_id"),
         "✅ شماره حسابت ثبت شد\n"
-        "میوخل حواست باشه فقط ازین شماره حساب واریز انجام بدی. 😸"
-    , entities=_ents("✅ شماره حسابت ثبت شد\n"
-        "میوخل حواست باشه فقط ازین شماره حساب واریز انجام بدی. 😸"))
+        "میوخل حواست باشه فقط ازین شماره حساب واریز انجام بدی. 😸",
+        _back_keyboard("bank:open"))
     return True
 
 
@@ -1948,6 +1984,24 @@ def _from_own_bot(context: ContextTypes.DEFAULT_TYPE, from_user) -> bool:
     own_id = getattr(context.bot, "id", None)
     return (from_user is not None and own_id is not None
             and int(from_user.id) == int(own_id))
+
+
+def _is_bank_bot(from_user) -> bool:
+    """True only for a real Meowie bank bot (username whitelist).
+
+    SECURITY (audit 2026-12-18): BANK_BOT_USERNAME is empty in
+    production, so receipt claims accepted a receipt from ANY bot
+    — a player could add their own fake-receipt bot to a group
+    with the casino bot, post a forged «تراکنش موفقیت آمیز بود»
+    receipt for any amount, reply to it and mint free balance.
+    The forwarded-panel path already whitelisted the five real
+    Meowie bots; now every deposit-proof path does."""
+    if from_user is None or not getattr(from_user, "is_bot", False):
+        return False
+    uname = (getattr(from_user, "username", "") or "").lower()
+    if settings.bank_bot_username:
+        return uname == settings.bank_bot_username.lower()
+    return bool(uname) and uname in settings.bank_bot_usernames
 
 
 def _parse_deposit_receipt(panel_text: str) -> int | None:
@@ -2049,9 +2103,7 @@ async def _auto_charge_receipt(update: Update,
             or not msg.from_user.is_bot \
             or _from_own_bot(context, msg.from_user):
         return False
-    if settings.bank_bot_username and \
-            (msg.from_user.username or "").lower() != \
-            settings.bank_bot_username.lower():
+    if not _is_bank_bot(msg.from_user):
         return False
     if settings.allowed_chat_id and \
             int(msg.chat_id) != settings.allowed_chat_id:
@@ -2110,14 +2162,16 @@ async def _claim_receipt_reply(update: Update,
     if msg is None or not msg.text or msg.from_user is None \
             or msg.from_user.is_bot:
         return False
+    # SECURITY (audit 2026-12-18): this runs BEFORE the
+    # allowed-chat gate in on_text, so without this check a fake
+    # receipt in ANY group the casino bot was added to credited.
+    if not _allowed_chat(update):
+        return False
     receipt = msg.reply_to_message
     if receipt is None or not receipt.text \
-            or receipt.from_user is None or not receipt.from_user.is_bot \
-            or _from_own_bot(context, receipt.from_user):
-        return False
-    if settings.bank_bot_username and \
-            (receipt.from_user.username or "").lower() != \
-            settings.bank_bot_username.lower():
+            or receipt.from_user is None \
+            or _from_own_bot(context, receipt.from_user) \
+            or not _is_bank_bot(receipt.from_user):
         return False
     amount = _parse_deposit_receipt(receipt.text or receipt.caption or "")
     if amount is None or amount < settings.min_entry:
@@ -2156,11 +2210,9 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     receipt = msg.reply_to_message
     amount = None
     if (receipt is not None and (receipt.text or receipt.caption)
-            and receipt.from_user is not None and receipt.from_user.is_bot
+            and receipt.from_user is not None
             and not _from_own_bot(context, receipt.from_user)
-            and (not settings.bank_bot_username
-                 or (receipt.from_user.username or "").lower()
-                 == settings.bank_bot_username.lower())):
+            and _is_bank_bot(receipt.from_user)):
         amount = _parse_deposit_receipt(receipt.text or receipt.caption or "")
     if amount is None and receipt is not None:
         # Intent amount alone is NEVER proof of payment (Saeed test,
@@ -2191,6 +2243,20 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         else:
             _intent = None
         if _intent:
+            # SECURITY (audit 2026-12-18): the matching entry must
+            # come from the claimer's OWN registered account —
+            # otherwise replying «ثبت تراکنش» to another player's
+            # panel with a matching intent amount stole their
+            # deposit (tx_key then blocked the real payer).
+            _match = [e for e in _entries
+                      if e["amount"] == int(_intent)
+                      and e["occurred_at"]]
+            _src = _match[0].get("source_account") if _match else None
+            if _src and str(user.get("bank_account") or "") != _src:
+                err = ("❌ این تراکنش از حساب ثبت‌شده تو نیست؛ "
+                       "فقط پرداخت‌کننده می‌تونه ثبتش کنه.")
+                await msg.reply_text(err, entities=_ents(err))
+                return
             if _intent and int(_intent) >= settings.min_entry:
                 _amt = int(_intent)
                 new_balance = await db.claim_deposit(
@@ -2389,14 +2455,18 @@ async def register_account_cmd(update: Update,
     saves it via db.set_bank_account.
     """
     msg = update.message
-    if msg is None:
+    if msg is None or not _allowed_chat(update):
         return
     user = await _ensure_user(update)
     if user is None:
         return
     replied = msg.reply_to_message
     panel_text = ""
-    if replied is not None:
+    # SECURITY (audit 2026-12-18): only a real Meowie bank panel
+    # counts — replying to any typed message let a player register
+    # ANOTHER player's account number as their own and then claim
+    # that player's forwarded deposit panel.
+    if replied is not None and _is_bank_bot(replied.from_user):
         panel_text = replied.text or replied.caption or ""
     account = _account_from_panel(panel_text) if panel_text else None
     if account is None:
@@ -2405,7 +2475,10 @@ async def register_account_cmd(update: Update,
             + services.CHANGE_ACCOUNT_GUIDE_TEXT, entities=_ents("❌ شماره حسابت رو از پنل بانک پیدا نکردم.\n\n"
             + services.CHANGE_ACCOUNT_GUIDE_TEXT))
         return
-    await db.set_bank_account(int(user["telegram_id"]), account)
+    if not await db.set_bank_account(int(user["telegram_id"]), account):
+        err = "❌ این شماره حساب قبلاً برای یه بازیکن دیگه ثبت شده."
+        await msg.reply_text(err, entities=_ents(err))
+        return
     # Saeed 2026-12-12 ~09:24: show the registering player's own
     # account number in the confirmation.
     await msg.reply_text(
@@ -2584,7 +2657,8 @@ async def _maybe_create_table(update: Update, context: ContextTypes.DEFAULT_TYPE
     chat_id = update.effective_chat.id
     user_id = int(user["telegram_id"])
     if int(entry) < settings.min_entry:
-        await context.bot.send_message(chat_id=chat_id, text=_min_entry_text(), entities=_ents(_min_entry_text()))
+        await _edit_reply_panel(update, context, draft.get("panel_message_id"),
+                                _min_entry_text(), _setup_keyboard(draft))
         return False
     # Serialize per user and re-read the draft inside the lock: the
     # amount reply and the mode tap can race, and both must not
@@ -2600,13 +2674,14 @@ async def _maybe_create_table(update: Update, context: ContextTypes.DEFAULT_TYPE
                 fresh.get("panel_message_id"))
         except ValueError as exc:
             if str(exc) == "below_min_entry":
-                await context.bot.send_message(
-                    chat_id=chat_id, text=_min_entry_text(), entities=_ents(_min_entry_text()))
+                await _edit_reply_panel(
+                    update, context, fresh.get("panel_message_id"),
+                    _min_entry_text(), _setup_keyboard(fresh))
             else:
                 text = _insufficient_text(int(user["balance"]))
-                await context.bot.send_message(
-                    chat_id=chat_id, text=text,
-                    reply_markup=_charge_keyboard(), entities=_ents(text))
+                await _edit_reply_panel(
+                    update, context, fresh.get("panel_message_id"),
+                    text, _charge_keyboard())
             return False
         await rds.clear_setup(chat_id, user_id)
     await _send_table(update, context, table)
@@ -2633,11 +2708,14 @@ async def panel_reply(update: Update, context: ContextTypes.DEFAULT_TYPE) -> boo
         return False
     amount = _parse_coin_amount(msg.text.strip())
     if amount is None:
-        await msg.reply_text("❌ مبلغ رو درست بفرست، مثلاً 5000000 یا 10م یا 10m", entities=_ents("❌ مبلغ رو درست بفرست، مثلاً 5000000 یا 10م یا 10m"))
+        await _edit_reply_panel(update, context, draft.get("panel_message_id"),
+            "❌ مبلغ رو درست بفرست، مثلاً 5000000 یا 10م یا 10m\n"
+            "دوباره در جواب همین پنل بفرست 👇", _setup_keyboard(draft))
         return True
     if amount < settings.min_entry:
-        await msg.reply_text(
-            f"{_min_entry_text()}\nیه مبلغ بالاتر بفرست 👇", entities=_ents(f"{_min_entry_text()}\nیه مبلغ بالاتر بفرست 👇"))
+        await _edit_reply_panel(update, context, draft.get("panel_message_id"),
+            f"{_min_entry_text()}\nیه مبلغ بالاتر در جواب همین پنل بفرست 👇",
+            _setup_keyboard(draft))
         return True
     draft["entry"] = amount
     draft["awaiting"] = None
@@ -2808,9 +2886,6 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         await query.answer(
             f"شماره حساب واسطه:\n{settings.bank_account_number}", show_alert=True
         )
-        await context.bot.send_message(
-            chat_id=chat_id, text=settings.bank_account_number
-        , entities=_ents(settings.bank_account_number))
         return
 
     if data == "bank:deposit":
@@ -3222,10 +3297,15 @@ async def _on_join(update: Update, context: ContextTypes.DEFAULT_TYPE,
         }
         await query.answer(messages.get(reason, "❌ نمی‌تونی جوین بشی."), show_alert=True)
         if reason == "insufficient_balance":
+            # Direct player notification in PV — editing the table
+            # panel would clobber the table for everyone.
             text = _insufficient_text(int(user["balance"]))
-            await context.bot.send_message(
-                chat_id=table["chat_id"], text=text,
-                reply_markup=_charge_keyboard(), entities=_ents(text))
+            try:
+                await context.bot.send_message(
+                    chat_id=user_id, text=text,
+                    reply_markup=_charge_keyboard(), entities=_ents(text))
+            except Exception:
+                pass
         return
     await query.answer("✅ به میز پیوستی!")
     # If the table just filled up, the game starts — announced by
@@ -3472,8 +3552,6 @@ async def _private_table_cmd(update, context, text: str) -> bool:
         f"table_pw:{table['id']}", password,
         ex=settings.table_ttl_seconds + 60)
     await _send_table(update, context, table)
-    note = "🔒 میز خصوصی ساخته شد؛ فقط کسی که رمز رو داره می‌تونه بشینه."
-    await msg.reply_text(note, entities=_ents(note))
     return True
 
 
@@ -3534,8 +3612,6 @@ async def _private_typed_cmd(update, context, text: str) -> bool:
         f"table_pw:{table['id']}", password,
         ex=settings.table_ttl_seconds + 60)
     await _send_table(update, context, table)
-    note = "🔒 میز خصوصی ساخته شد؛ فقط کسی که رمز رو داره می‌تونه بشینه."
-    await msg.reply_text(note, entities=_ents(note))
     return True
 
 
@@ -3579,8 +3655,9 @@ async def _private_setup_reply(update, context) -> bool:
             game = None
         if game is None:
             err = ("این‌جوری بفرست: مبلغ رمز اسم بازی\n"
-                   "مثلاً: 10m 1900 دارت")
-            await msg.reply_text(err, entities=_ents(err))
+                   "مثلاً: 10m 1900 دارت\nدوباره در جواب همین پنل بفرست 👇")
+            await _edit_reply_panel(update, context, panel_id, err,
+                                    _back_keyboard("prof:back"))
             return True
         if game == "coin" and coin_side is None:
             coin_side = "شیر"
@@ -3589,12 +3666,14 @@ async def _private_setup_reply(update, context) -> bool:
         password, amount = parts[0], _parse_coin_amount(parts[1])
     else:
         err = ("این‌جوری بفرست: مبلغ رمز اسم بازی\n"
-               "مثلاً: 10m 1900 دارت")
-        await msg.reply_text(err, entities=_ents(err))
+               "مثلاً: 10m 1900 دارت\nدوباره در جواب همین پنل بفرست 👇")
+        await _edit_reply_panel(update, context, panel_id, err,
+                                _back_keyboard("prof:back"))
         return True
     if amount is None or amount < settings.min_entry:
-        err = _min_entry_text() + "\nمثلاً: 10m 1900 دارت"
-        await msg.reply_text(err, entities=_ents(err))
+        err = _min_entry_text() + "\nمثلاً: 10m 1900 دارت\nدوباره در جواب همین پنل بفرست 👇"
+        await _edit_reply_panel(update, context, panel_id, err,
+                                _back_keyboard("prof:back"))
         return True
     await rds.get_redis().delete(f"private_setup:{chat_id}:{user_id}")
     try:
@@ -3603,8 +3682,8 @@ async def _private_setup_reply(update, context) -> bool:
             game=game, coin_side=coin_side)
     except ValueError:
         text2 = _insufficient_text(int(user["balance"]))
-        await msg.reply_text(text2, reply_markup=_charge_keyboard(),
-                             entities=_ents(text2))
+        await _edit_reply_panel(update, context, panel_id, text2,
+                                _charge_keyboard())
         return True
     await rds.get_redis().set(
         f"table_pw:{table['id']}", password,
@@ -3649,8 +3728,6 @@ async def _private_password_reply(update, context) -> bool:
             err = "❌ نشد بشینی سر این میز؛ شاید پر شده یا مهلتش تموم شده."
             await msg.reply_text(err, entities=_ents(err))
         return True
-    ok_text = "✅ رمز درسته، به میز خصوصی پیوستی!"
-    await msg.reply_text(ok_text, entities=_ents(ok_text))
     table = await db.get_table(table_id)
     if table:
         await _refresh_table(context, table)
@@ -3723,12 +3800,7 @@ async def _forwarded_panel_claim(update: Update,
     if sender is None or not getattr(sender, "is_bot", False) \
             or _from_own_bot(context, sender):
         return False
-    _uname = (getattr(sender, "username", "") or "").lower()
-    if settings.bank_bot_usernames and \
-            _uname not in settings.bank_bot_usernames:
-        return False
-    if settings.bank_bot_username and \
-            _uname != settings.bank_bot_username.lower():
+    if not _is_bank_bot(sender):
         return False
     entries = (rules.deposit_transactions_entries(
                    msg.text, settings.bank_account_number)
