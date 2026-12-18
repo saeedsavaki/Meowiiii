@@ -32,6 +32,19 @@ class EntryPanel(unittest.TestCase):
         self.assertIn('emoji="game"', seg)
         self.assertEqual(seg.count("_btn("), 1)
 
+    def test_coin_flip_button_uses_saeeds_coin(self):
+        # Saeed 2026-12-18 msg 2146: «دکمه شیر یا خط هم بشه این»
+        # with premium 🪙 6012360486710943087 — menu button only,
+        # the general coin elsewhere is unchanged.
+        config = (ROOT / "app" / "config.py").read_text()
+        self.assertIn('"6012360486710943087"', config)
+        self.assertIn('emoji_coin: str = os.getenv("EMOJI_COIN", '
+                      '"5825623013852192219")', config)
+        seg = HANDLERS.split("def _menu_keyboard")[1]
+        seg = seg.split("def _setup_keyboard")[0]
+        self.assertIn('_btn("🪙 شیر یا خط", "game:coin", '
+                      'style="success", emoji="coin_flip")', seg)
+
     def test_all_games_edits_same_panel_into_menu(self):
         seg = HANDLERS.split('if data == "menu:all":')[1]
         seg = seg.split('if data == "rules:show":')[0]

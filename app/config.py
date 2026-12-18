@@ -193,6 +193,11 @@ class Settings:
     # he sent, custom_emoji_id 5825623013852192219. (The earlier
     # 2026-12-12 coin for the شیر یا خط button is replaced.)
     emoji_coin: str = os.getenv("EMOJI_COIN", "5825623013852192219")
+    # Saeed 2026-12-18 msg 2146 sent this exact premium 🪙 for the
+    # «شیر یا خط» menu button only («دکمه شیر یا خط هم بشه این»);
+    # every other coin spot keeps emoji_coin above.
+    emoji_coin_flip: str = os.getenv(
+        "EMOJI_COIN_FLIP", "6012360486710943087")
     # Added 2026-12-14 at Saeed's request («یه سری علامتا هنوز پریم
     # نیست»): the rest of the UI symbols, taken from the packs he
     # already sent (MeowieQ / MeowieeeQ in emoji_ids_casino.json).
