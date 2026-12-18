@@ -25,23 +25,18 @@ class EntryPanel(unittest.TestCase):
         self.assertNotIn("_menu_keyboard()", seg)
 
     def test_all_games_button_square(self):
-        # Saeed 2026-12-18 msg 2210: «دکمه همه بازی هارو خودت
-        # یجوری قشنگ درست کن» — 3x2 square of the six premium
-        # game buttons (his msg-2202 order) over the full-width
-        # green «🎮 همه بازی‌ها» button.
+        # Saeed 2026-12-18 msg 2215: «نه خوشم نیومد برگرده به
+        # حالت قبلی» — 3x2 six-game grid removed, back to the
+        # previous single full-width green «🎮 همه بازی‌ها».
         seg = HANDLERS.split("def _entry_keyboard")[1]
         seg = seg.split("def _menu_keyboard")[0]
-        for btn in ('_btn("🎳 بولینگ", "game:bowling"',
-                    '_btn("🎯 دارت", "game:dart"',
-                    '_btn("🏀 بسکتبال", "game:basketball"',
-                    '_btn("🎲 تاس", "game:dice"',
-                    '_btn("🎰 گردونه", "wheel:open"',
-                    '_btn("🪙 شیر یا خط", "game:coin"',
-                    '_btn("🎮 همه بازی‌ها", "menu:all"'):
-            self.assertIn(btn, seg)
+        self.assertIn('_btn("🎮 همه بازی‌ها", "menu:all"', seg)
         self.assertIn('emoji="game"', seg)
-        self.assertIn('emoji="coin_flip"', seg)
-        self.assertEqual(seg.count("_btn("), 7)
+        for btn in ('"game:bowling"', '"game:dart"',
+                    '"game:basketball"', '"game:dice"',
+                    '"wheel:open"', '"game:coin"'):
+            self.assertNotIn(btn, seg)
+        self.assertEqual(seg.count("_btn("), 1)
 
     def test_coin_flip_button_uses_saeeds_coin(self):
         # Saeed 2026-12-18 msg 2146: «دکمه شیر یا خط هم بشه این»
