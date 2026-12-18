@@ -118,6 +118,9 @@ class AtomicSettleWiring(unittest.TestCase):
 
     def test_user_texts_state_forfeit(self):
         self.assertIn("ورودیت می‌سوزه", services.RULES_TEXT)
+        self.assertIn("تا پایان 300 ثانیه پرتاب نکنی", services.RULES_TEXT)
+        self.assertIn("برنده از بین پرتاب‌کرده‌ها", services.RULES_TEXT)
+        self.assertIn("فقط سر یک میز فعال", services.RULES_TEXT)
         src = (ROOT / "app" / "services.py").read_text()
         self.assertIn("اگه حریف پرتاب کنه و تو نکنی، ورودیت می‌سوزه", src)
 
