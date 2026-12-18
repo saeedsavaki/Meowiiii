@@ -84,10 +84,10 @@ class EntryPanel(unittest.TestCase):
         seg = services_src.split("ENTRY_TEXT = (")[1]
         seg = seg.split("MENU_TEXT")[0]
         self.assertIn('"🃏 کازینو میویی 🤘\\n"', seg)
-        # Msg 2202: 🎮 line replaced by the six-game square.
-        self.assertNotIn("🎮", seg)
-        self.assertIn('"┌ 🎳 🎯 🏀 ┐\\n"', seg)
-        self.assertIn('"└ 🎲 🎰 🪙 ┘\\n"', seg)
+        # Msg 2222: six-game square removed, back to 🎮 line.
+        self.assertIn('"🎮 همه بازی‌های کازینو\\n"', seg)
+        self.assertNotIn("┌", seg)
+        self.assertNotIn("└", seg)
 
     @unittest.skipUnless(HAS_DEPS, "deps not installed")
     def test_entry_title_entities(self):
@@ -104,20 +104,18 @@ class EntryPanel(unittest.TestCase):
 
     @unittest.skipUnless(HAS_DEPS, "deps not installed")
     def test_entry_square_entities(self):
-        # Msg 2202: six premium game stickers in a square, in
-        # his order; شیر یا خط uses his coin_flip sticker.
+        # Msg 2222: six game stickers removed, 🎮 line back.
         from app import premium, services
         ids = [e.custom_emoji_id for e in
                premium.premium_entities(services.ENTRY_TEXT)]
-        for sticker in ("5929469353064931405",   # 🎳 بولینگ
-                        "5832335747088130009",   # 🎯 دارت
-                        "5929547568714359397",   # 🏀 بسکتبال
-                        "5875483791702630534",   # 🎲 تاس
-                        "5875360259853263196",   # 🎰 گردونه شانس
-                        "6012360486710943087"):  # 🪙 شیر یا خط
-            self.assertIn(sticker, ids)
-        self.assertNotIn("5361741454685256344", ids)  # no 🎮
-        self.assertNotIn("5825623013852192219", ids)  # not coin
+        for sticker in ("5929469353064931405",
+                        "5832335747088130009",
+                        "5929547568714359397",
+                        "5875483791702630534",
+                        "5875360259853263196",
+                        "6012360486710943087"):
+            self.assertNotIn(sticker, ids)
+        self.assertIn("5361741454685256344", ids)  # 🎮 back
 
     @unittest.skipUnless(HAS_DEPS, "deps not installed")
     def test_entry_text(self):
@@ -125,8 +123,8 @@ class EntryPanel(unittest.TestCase):
         txt = services.ENTRY_TEXT
         self.assertIn("کازینو میویی", txt)
         self.assertIn("لطفاً قمار مورد نظر را انتخاب کنید", txt)
-        self.assertIn("همه بازی‌های کازینو", txt)
-        self.assertNotIn("🎮", txt)
+        self.assertIn("🎮 همه بازی‌های کازینو", txt)
+        self.assertNotIn("┌", txt)
         self.assertNotIn("چرخ شانس", txt)
         for game in ("گردونه شانس", "تاس", "بولینگ", "بسکتبال",
                      "دارت", "شیر یا خط"):

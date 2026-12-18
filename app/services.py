@@ -85,19 +85,15 @@ class MentionText(str):
 # cat — so the title is 🃏 کازینو میویی 🤘.
 # Msgs 2190/2192: «چرخ شانس» renamed «گردونه شانس»
 # (entry list, menu button/header, rules, game label).
-# Msg 2202: instead of the 🎮 all-games sticker, the six game
-# stickers themselves in a square (3x2, his order: بولینگ،
-# دارت، بسکتبال / تاس، گردونه شانس، شیر یا خط). The
-# «🎮 همه بازی‌ها» button keeps its single 🎮 icon — a glass
-# button takes only one icon_custom_emoji_id.
+# Msg 2202 six-game sticker square was reverted by Saeed
+# 2026-12-18 msg 2222 («این ۶ تا استیکر هم حذف بشن برگرده به
+# حالت قبل»): back to the single 🎮 all-games line.
 ENTRY_TEXT = (
     "🃏 کازینو میویی 🤘\n"
     "\n"
     "❗ لطفاً قمار مورد نظر را انتخاب کنید 👇\n"
     "\n"
-    "همه بازی‌های کازینو\n"
-    "┌ 🎳 🎯 🏀 ┐\n"
-    "└ 🎲 🎰 🪙 ┘\n"
+    "🎮 همه بازی‌های کازینو\n"
     "بولینگ، دارت، بسکتبال، تاس، گردونه شانس و شیر یا خط\n"
     "بانک، پروفایل و قوانین هم توی همین پنله"
 )
