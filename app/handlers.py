@@ -1500,8 +1500,8 @@ async def _create_ticket(update: Update, context: ContextTypes.DEFAULT_TYPE,
     ticket_id = await db.create_ticket(int(user["telegram_id"]), message)
     await update.message.reply_text(
         f"تیکتت ثبت شد 🪙\nشماره تیکت: #{ticket_id}\n"
-        "ادمین بررسی می‌کنه و جوابش همین‌جا برات میاد.", entities=_ents(f"تیکتت ثبت شد 🪙\nشماره تیکت: #{ticket_id}\n"
-        "ادمین بررسی می‌کنه و جوابش همین‌جا برات میاد."))
+        "ادمین بررسی می‌کنه و جوابش تو پیوی بات برات میاد.", entities=_ents(f"تیکتت ثبت شد 🪙\nشماره تیکت: #{ticket_id}\n"
+        "ادمین بررسی می‌کنه و جوابش تو پیوی بات برات میاد."))
     name = user.get("first_name") or user.get("username") or user["telegram_id"]
     note = (f"تیکت پشتیبانی جدید #{ticket_id}\n👤 {name} ({user['telegram_id']})\n"
             f"{message}\n\nبرای جواب: پنل مدیریت ⬅️ تیکت‌های پشتیبانی")
