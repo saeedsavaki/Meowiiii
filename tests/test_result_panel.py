@@ -193,6 +193,15 @@ class ResultPanel(unittest.TestCase):
         self.assertIn("_refresh_table(context, fresh, extra_text=text)", seg)
         self.assertIn("services.result_text(", HANDLERS)
 
+    def test_result_replaces_table_not_appended_below_it(self):
+        # Saeed 2026-12-18 msg 2285: forwarded bowling tie panel
+        # showed «میز بولینگ تمام شد» + players, divider, then the
+        # result — duplicated. Result must replace the panel.
+        seg = HANDLERS.split("async def _refresh_table(")[1]
+        seg = seg.split("async def _on_join(")[0]
+        self.assertIn("ttext = extra_text", seg)
+        self.assertNotIn("{ttext}\\n➖", seg)
+
 
 if __name__ == "__main__":
     unittest.main()

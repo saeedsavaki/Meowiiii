@@ -3126,14 +3126,15 @@ async def _refresh_table(context: ContextTypes.DEFAULT_TYPE, table: dict,
         keyboard = InlineKeyboardMarkup([[
             _btn("⛔ بستن میز", f"table:cancel:{table['id']}",
                  style="danger")]])
-    ttext = await services.table_text(table)
     if extra_text:
-        # Winner/tie announcement rides in the same panel
-        # (Saeed 2026-12-14), under the final table state.
-        ttext = services.MentionText(
-            f"{ttext}\n➖➖➖➖➖➖➖➖➖➖\n{extra_text}",
-            list(getattr(ttext, "mentions", ()))
-            + list(getattr(extra_text, "mentions", ())))
+        # Finished result REPLACES the whole main panel (Saeed
+        # 2026-12-18 msg 2285 forwarded a bowling tie showing the
+        # old «میز بولینگ تمام شد» table above a divider and the
+        # result below — duplicated). Only result_text stays:
+        # «قمار ( بولینگ ) با موفقیت به اتمام رسید🎳» + details.
+        ttext = extra_text
+    else:
+        ttext = await services.table_text(table)
     return await _edit_panel(context, table["chat_id"],
                              int(table["table_message_id"]), ttext, keyboard)
 
