@@ -313,7 +313,7 @@ def bank_text(bank_account: str | None = None,
     account = bank_account or "ثبت نشده"
     bal = fmt(int(balance)) if balance is not None else "0"
     return (
-        "🏦 بانک کازینو 👑\n"
+        "🏦 بانک کازینو\n"
         "➖➖➖➖➖➖➖➖➖➖\n"
         f"💳 شماره حسابت: {account}\n"
         f"💰 موجودی حسابت: {bal} میو پوینت"
@@ -638,7 +638,7 @@ def admin_bans_text(rows: list[dict]) -> str:
 # keeps the screenshot wording; the category lists are ours.
 
 LEADERBOARD_TEXT = (
-    "🏆 لیدربرد کازینو 🪙\n"
+    "🏆 لیدربرد کازینو\n"
     "➖➖➖➖➖➖➖➖➖➖\n"
     "کدوم لیدربرد رو می‌خوای ببینی میوخل؟"
 )
