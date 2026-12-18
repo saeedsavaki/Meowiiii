@@ -311,13 +311,14 @@ _GUIDE_KEYCAPS: tuple[tuple[str, str, str], ...] = (
     ("3️⃣", " ثبت کارت میویی\n", "guide_keycap3"),
 )
 
-# Saeed 2026-12-18 msg 2168: the 🤘 beside «کازینو میویی» in
-# the entry panel is the exact premium sticker he sent
-# (6037594033755268168), replacing the cat there only; every
-# other 🤘 (rules bullets) keeps rule_bullet1. Same scoped
-# emoji+text override mechanism as _GUIDE_KEYCAPS above.
+# Saeed 2026-12-18 msgs 2168/2197: the 🤘 beside «میویی» in
+# the entry-panel title (🃏 کازینو میویی 🤘) is the exact
+# premium sticker he sent (6037594033755268168); every other
+# 🤘 (rules bullets, profile) keeps rule_bullet1. The title
+# is the only 🤘 immediately followed by a newline, so that
+# suffix scopes the override (same mechanism as _GUIDE_KEYCAPS).
 _ENTRY_ROCK: tuple[tuple[str, str, str], ...] = (
-    ("🤘", " کازینو میویی", "entry_rock"),
+    ("🤘", "\n", "entry_rock"),
 )
 
 
@@ -355,7 +356,7 @@ def premium_entities(text: str) -> list[MessageEntity]:
             continue
         # Scoped overrides instead of the generic mapping:
         # change-account guide MeowieeeQ keycaps (_GUIDE_KEYCAPS)
-        # and the entry-panel 🤘 beside «کازینو میویی» (_ENTRY_ROCK).
+        # and the entry-panel 🤘 beside «میویی» (_ENTRY_ROCK).
         guide_hit = False
         for emoji, suffix, concept in _GUIDE_KEYCAPS + _ENTRY_ROCK:
             if text.startswith(emoji + suffix, i):

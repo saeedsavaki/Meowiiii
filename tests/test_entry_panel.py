@@ -54,30 +54,30 @@ class EntryPanel(unittest.TestCase):
         self.assertNotIn("send_message", seg)
 
     def test_entry_title_cards_cat_swapped(self):
-        # Saeed 2026-12-18 msg 2186: «ورق های بازی بیاد بغل
-        # کازینو / گربه بره بغل میویی / جاشون عوض بشه فقط» —
-        # 🃏 beside «کازینو», 🐱 beside «میویی», 🤘 gone from
-        # the title; the rules 🤘 keeps rule_bullet1.
+        # Saeed 2026-12-18 msgs 2186/2197: 🃏 beside «کازینو»,
+        # premium 🤘 beside «میویی» («بغل میویی گفتم استیکر
+        # 🤘 باشه») — no cat in the title; the rules 🤘 keeps
+        # rule_bullet1.
         config = (ROOT / "app" / "config.py").read_text()
         self.assertIn('"5875308385238262342"', config)  # 🃏
-        self.assertIn('"5818862056723455339"', config)  # 🐱
+        self.assertIn('"6037594033755268168"', config)  # entry 🤘
         self.assertIn('"6037086549009506161"', config)  # rules 🤘
         services_src = (ROOT / "app" / "services.py").read_text()
         seg = services_src.split("ENTRY_TEXT = (")[1]
         seg = seg.split("MENU_TEXT")[0]
-        self.assertIn('"🃏 کازینو میویی 🐱\\n"', seg)
-        self.assertNotIn("🤘", seg)
+        self.assertIn('"🃏 کازینو میویی 🤘\\n"', seg)
+        self.assertNotIn("🐱", seg)
 
     def test_entry_joker_replaces_title_game(self):
         # Saeed 2026-12-18 msg 2174 premium 🃏 5875308385238262342,
-        # swapped beside «کازینو» by msg 2186; the 🎮 all-games
-        # line below is unchanged.
+        # beside «کازینو» (msg 2186), premium 🤘 beside «میویی»
+        # (msg 2197); the 🎮 all-games line below is unchanged.
         config = (ROOT / "app" / "config.py").read_text()
         self.assertIn('"5875308385238262342"', config)
         services_src = (ROOT / "app" / "services.py").read_text()
         seg = services_src.split("ENTRY_TEXT = (")[1]
         seg = seg.split("MENU_TEXT")[0]
-        self.assertIn('"🃏 کازینو میویی 🐱\\n"', seg)
+        self.assertIn('"🃏 کازینو میویی 🤘\\n"', seg)
         self.assertIn('"🎮 همه بازی‌های کازینو\\n"', seg)
 
     @unittest.skipUnless(HAS_DEPS, "deps not installed")
@@ -85,9 +85,9 @@ class EntryPanel(unittest.TestCase):
         from app import premium, services
         ents = premium.premium_entities(services.ENTRY_TEXT)
         ids = [e.custom_emoji_id for e in ents]
-        self.assertNotIn("6037594033755268168", ids)  # 🤘 gone
+        self.assertIn("6037594033755268168", ids)  # 🤘 beside میویی
         self.assertIn("5875308385238262342", ids)  # 🃏 beside کازینو
-        self.assertIn("5818862056723455339", ids)  # 🐱 beside میویی
+        self.assertNotIn("5818862056723455339", ids)  # no cat
         self.assertNotIn("6037086549009506161", ids)  # rules 🤘
         rules_ids = [e.custom_emoji_id
                      for e in premium.premium_entities("🤘 تست")]

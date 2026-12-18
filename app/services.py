@@ -79,11 +79,14 @@ class MentionText(str):
 # the «همه بازی‌های کازینو» line below stays.
 # Msg 2186: swap only — 🃏 beside «کازینو», 🐱 beside «میویی»
 # («ورق های بازی بیاد بغل کازینو / گربه بره بغل میویی /
-# جاشون عوض بشه فقط»), so the 🤘 leaves the title.
+# جاشون عوض بشه فقط»).
+# Msg 2197 correction: beside «میویی» must be the premium 🤘
+# sticker he sent («بغل میویی گفتم استیکر 🤘 باشه»), not the
+# cat — so the title is 🃏 کازینو میویی 🤘.
 # Msgs 2190/2192: «چرخ شانس» renamed «گردونه شانس»
 # (entry list, menu button/header, rules, game label).
 ENTRY_TEXT = (
-    "🃏 کازینو میویی 🐱\n"
+    "🃏 کازینو میویی 🤘\n"
     "\n"
     "❗ لطفاً قمار مورد نظر را انتخاب کنید 👇\n"
     "\n"

@@ -198,16 +198,15 @@ class Settings:
     # every other coin spot keeps emoji_coin above.
     emoji_coin_flip: str = os.getenv(
         "EMOJI_COIN_FLIP", "6012360486710943087")
-    # Saeed 2026-12-18 msg 2168 sent this exact premium 🤘 for
-    # beside «کازینو میویی» in the entry panel only, replacing
-    # the cat («بغل کازینو میویی بجای اون گربه اینو بزار»);
-    # the rules-panel 🤘 keeps emoji_rule_bullet1 below.
+    # Saeed 2026-12-18 msgs 2168/2197 sent this exact premium
+    # 🤘 for beside «میویی» in the entry-panel title only
+    # («بغل میویی گفتم استیکر 🤘 باشه»); the rules-panel 🤘
+    # keeps emoji_rule_bullet1 below.
     emoji_entry_rock: str = os.getenv(
         "EMOJI_ENTRY_ROCK", "6037594033755268168")
     # Saeed 2026-12-18 msg 2174 sent this exact premium 🃏 for
-    # the entry panel title («اینم بیاد بجای بغل میویی»); msg
-    # 2186 swapped it beside «کازینو» with the cat beside
-    # «میویی». The
+    # the entry panel title; msg 2186 put it beside «کازینو»
+    # and msg 2197 put the premium 🤘 beside «میویی». The
     # 🎮 on the «همه بازی‌های کازینو» line keeps emoji_game.
     emoji_entry_joker: str = os.getenv(
         "EMOJI_ENTRY_JOKER", "5875308385238262342")
