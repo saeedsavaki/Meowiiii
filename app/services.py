@@ -907,18 +907,20 @@ def result_text(table: dict, players: list[dict], names: dict[int, str],
                 winner_ids: list[int], amount_each: int,
                 commission: int, note: str | None = None) -> str:
     """Finished-table result, layout per Saeed's photo 2026-12-17
-    ~15:47 layout, title fixed 2026-12-18 (game is finished, not
-    newly created): «🏆 نتیجه قمار (گردونه شانس) تمام شد 🎰 /
-    مبلغ ورودی / مبلغ دریافتی / حق واسطه», then each player
-    numbered with «امتیاز: N | نمادها», ending «👑 میوخلی که برنده
-    شد: …» / «پیشی نوب بازنده؛ …». Edited into the SAME main table
-    panel by the caller (Saeed 2026-12-18), never a new panel.
-    Empty winner_ids = tie (entries
-    refunded, nobody won/lost)."""
+    ~15:47 layout. Title per Saeed 2026-12-18 msg 2280 (not
+    «نتیجه قمار تموم شده»): «قمار ( دارت ) با موفقیت به اتمام
+    رسید🎯» — game name in parentheses and that game's own emoji
+    at the end, for every game. Then «مبلغ ورودی / مبلغ دریافتی /
+    حق واسطه», each player numbered with «امتیاز: N | نمادها»,
+    ending «👑 میوخلی که برنده شد: …» / «پیشی نوب بازنده؛ …».
+    Edited into the SAME main table panel by the caller (Saeed
+    2026-12-18), never a new panel. Empty winner_ids = tie
+    (entries refunded, nobody won/lost)."""
     game = table.get("game") or "wheel"
+    game_emoji = GAME_EMOJI.get(game, "🪙" if game == "coin" else "🎰")
     lines = [
-        f"🏆 نتیجه قمار ({_PLAIN_GAME_NAMES.get(game, 'گردونه شانس')}) "
-        "تمام شد 🎰",
+        f"قمار ( {_PLAIN_GAME_NAMES.get(game, 'گردونه شانس')} ) "
+        f"با موفقیت به اتمام رسید{game_emoji}",
     ]
     if note:
         lines.append(note)

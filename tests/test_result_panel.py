@@ -1,7 +1,8 @@
 """Finished-table result panel (Saeed, 2026-12-17 ~15:47 Tehran).
 
-Photo layout, title fixed 2026-12-18: «🏆 نتیجه قمار (گردونه شانس) تمام شد 🎰 /
-مبلغ ورودی / مبلغ دریافتی / حق واسطه», numbered players with
+Photo layout, title per Saeed 2026-12-18 msg 2280: «قمار ( دارت )
+با موفقیت به اتمام رسید🎯» (each game's own emoji), then
+«مبلغ ورودی / مبلغ دریافتی / حق واسطه», numbered players with
 «امتیاز: N | نمادها», ending «میوخلی که برنده شد» / «پیشی نوب
 بازنده». Saeed 2026-12-18: the result edits the SAME main table
 panel; finishing must not send a new panel.
@@ -53,7 +54,8 @@ class ResultPanel(unittest.TestCase):
         txt = services.result_text(
             TABLE, PLAYERS, NAMES, [2], 18_000_000, 2_000_000)
         self.assertIn(
-            "🏆 نتیجه قمار (گردونه شانس) تمام شد 🎰", txt)
+            "قمار ( گردونه شانس ) با موفقیت به اتمام رسید🎰", txt)
+        self.assertNotIn("نتیجه قمار", txt)
         self.assertNotIn("با موفقیت ساخته شد", txt)
         self.assertIn("مبلغ ورودی: 10,000,000 میوپوینت", txt)
         self.assertIn("مبلغ دریافتی: 18,000,000 میوپوینت", txt)
@@ -64,6 +66,23 @@ class ResultPanel(unittest.TestCase):
         self.assertIn("امتیاز: 54 | 7️⃣ 🍇 🍇", txt)
         self.assertIn("👑 میوخلی که برنده شد: Roham", txt)
         self.assertIn("پیشی نوب بازنده؛ MOBI", txt)
+
+    def test_title_per_game_with_own_emoji(self):
+        # Saeed 2026-12-18 msg 2280: every game titled
+        # «قمار ( اسم بازی ) با موفقیت به اتمام رسید» + its emoji.
+        expected = {
+            "wheel": "قمار ( گردونه شانس ) با موفقیت به اتمام رسید🎰",
+            "dice": "قمار ( تاس ) با موفقیت به اتمام رسید🎲",
+            "bowling": "قمار ( بولینگ ) با موفقیت به اتمام رسید🎳",
+            "basketball": "قمار ( بسکتبال ) با موفقیت به اتمام رسید🏀",
+            "dart": "قمار ( دارت ) با موفقیت به اتمام رسید🎯",
+            "coin": "قمار ( شیر یا خط ) با موفقیت به اتمام رسید🪙",
+        }
+        for game, title in expected.items():
+            txt = services.result_text(
+                {**TABLE, "game": game}, PLAYERS, NAMES, [2],
+                18_000_000, 2_000_000)
+            self.assertTrue(txt.startswith(title), (game, txt[:60]))
 
     def test_tie_refund_no_winner_loser(self):
         txt = services.result_text(TABLE, PLAYERS, NAMES, [], 0, 0)
@@ -79,7 +98,7 @@ class ResultPanel(unittest.TestCase):
             TABLE, PLAYERS, NAMES, [2], 18_000_000, 2_000_000)
         withdraw = services.withdraw_text("100030009000", 0, "250000")
         self.assertEqual(len(premium_entities(withdraw)), 7)
-        self.assertEqual(len(premium_entities(result)), 21)
+        self.assertEqual(len(premium_entities(result)), 20)
         for ent in premium_entities(withdraw) + premium_entities(result):
             self.assertTrue(ent.custom_emoji_id)
 
