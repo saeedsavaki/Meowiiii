@@ -373,15 +373,16 @@ def _back_keyboard(callback: str) -> InlineKeyboardMarkup:
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not await _player_allowed(update):
-        # Private chat stays owner-only for play, but every player
-        # must be able to start the bot so private-table passwords
-        # can be sent here instead of in the group (final audit).
+        # Private chat stays owner-only for play; private-table
+        # passwords are entered in the GROUP (Saeed 2026-12-18
+        # msg 2351: «رمز میز خصوصی هم تو پیوی بات نه، توی گروه
+        # بشه» — reverting the audit's PV-only move).
         chat = update.effective_chat
         if chat is not None and getattr(chat, "type", None) == "private" \
                 and update.message is not None:
             await _ensure_user(update)
-            text = ("🔒 سلام! رمز میز خصوصی رو فقط همین‌جا توی پیوی "
-                    "بات بفرست، نه توی گروه.")
+            text = ("🔒 سلام! بازی و رمز میز خصوصی توی گروهه؛ "
+                    "اونجا بنویس: قمار یا کازینو")
             await update.message.reply_text(text, entities=_ents(text))
         return
     await _ensure_user(update)
@@ -2950,33 +2951,27 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         return
 
     if data == "private:open":
-        # Password entry moved to bot PV (final audit 2026-12-18):
-        # a password typed in the group is visible to everyone, so
-        # the group panel only points to PV; the table still edits
-        # THIS group panel once created from PV (same-panel rule).
+        # Password entry is in the GROUP (Saeed 2026-12-18
+        # msg 2351, reverting PV-only): reply to THIS panel with
+        # «10m 1900 دارت»; the table edits this same panel.
         await query.answer()
         ptext = ("🔒 میز خصوصی با رمز\n\n"
-                 "رمز رو توی گروه ننویس! بیا پیوی بات و اونجا بفرست:\n"
+                 "همین‌جا توی گروه، در جواب همین پنل بفرست:\n"
                  "10m 1900 دارت\n"
                  "یعنی 10m مبلغه، 1900 رمزه و دارت اسم بازیه.\n"
                  "بازی‌ها: گردونه شانس، تاس، بولینگ، بسکتبال، دارت، شیر یا خط\n"
                  "مبلغ این‌جوری هم می‌شه: 10m یا ۱۰م یا 10000000\n"
-                 f"حداقل مبلغ: {fmt(settings.min_entry)} میوپوینت\n"
-                 "اگه بات رو استارت نکردی، اول استارتش کن بعد رمز رو بفرست.")
+                 f"حداقل مبلغ: {fmt(settings.min_entry)} میوپوینت")
         await query.edit_message_text(
             ptext,
             reply_markup=InlineKeyboardMarkup(
                 [[_btn("⬅️ برگرد", "prof:back", style="danger")]]),
             entities=_ents(ptext))
-        pv_id = await _pv_prompt(
-            context, user_id,
-            "🔒 ساخت میز خصوصی\nمبلغ، رمز و اسم بازی رو همین‌جا بفرست:\n"
-            "10m 1900 دارت")
         await rds.get_redis().set(
-            f"private_setup_pv:{user_id}",
+            f"private_setup:{user_id}",
             json.dumps({"group_chat_id": chat_id,
                         "panel_message_id": query.message.message_id,
-                        "pv_message_id": pv_id}),
+                        "pv_message_id": None}),
             ex=settings.table_ttl_seconds)
         return
 
@@ -3372,18 +3367,17 @@ async def _on_join(update: Update, context: ContextTypes.DEFAULT_TYPE,
     _pw = await rds.get_redis().get(f"table_pw:{table_id}")
     _tbl = await db.get_table(table_id) if _pw else None
     if _pw and _tbl and int(_tbl["creator_id"]) != user_id:
-        pv_id = await _pv_prompt(
-            context, user_id,
-            "🔒 پیوستن به میز خصوصی\nرمز میز رو همین‌جا توی پیوی بفرست:")
+        # Join password in the GROUP (Saeed msg 2351): reply to
+        # the table panel with the password.
         await rds.get_redis().set(
-            f"table_join_pw_pv:{user_id}",
+            f"table_join_pw:{user_id}",
             json.dumps({"table_id": table_id, "team": team,
                         "group_chat_id": _tbl["chat_id"],
                         "panel_message_id": _tbl.get("table_message_id"),
-                        "pv_message_id": pv_id, "attempts": 0}),
+                        "pv_message_id": None, "attempts": 0}),
             ex=settings.table_ttl_seconds)
         await query.answer(
-            "🔒 این میز خصوصیه؛ رمز رو توی پیوی بات بفرست، نه توی گروه.",
+            "🔒 این میز خصوصیه؛ رمز رو توی گروه در جواب پنل میز بفرست.",
             show_alert=True)
         return
     async with rds.user_lock(user_id):
@@ -3631,26 +3625,16 @@ async def _on_cancel(update: Update, context: ContextTypes.DEFAULT_TYPE,
 
 # --- میز خصوصی با رمز (Saeed, 2026-12-14) -------------------------------
 # Password in Redis (table_pw:{id}, table TTL). Creation AND join
-# passwords are entered in bot PV only (final audit 2026-12-18) —
-# a password typed in the group is public; group-typed commands
-# are deleted and redirected. Correct password joins via the
-# normal join_table (deducts then, never before).
-
-async def _pv_prompt(context, user_id: int, text: str) -> int | None:
-    """Send a private-table password prompt in bot PV. None when the
-    player has not started the bot (group panel tells them to)."""
-    try:
-        sent = await context.bot.send_message(
-            chat_id=user_id, text=text, entities=_ents(text))
-        return sent.message_id
-    except Exception:
-        return None
-
+# passwords are entered in the GROUP (Saeed 2026-12-18 msg 2351,
+# reverting the audit's PV-only move): reply to the panel, or
+# type the command directly in the group. Correct password joins
+# via the normal join_table (deducts then, never before); wrong
+# guesses stay capped at 5 per user+table.
 
 async def _pv_reply(update, context, state: dict, text: str,
                     keyboard=None) -> None:
-    """Edit the PV prompt panel in place (same-panel rule); fall
-    back to a PV reply only if that panel is gone."""
+    """Reply threaded to the player's group message (private-table
+    errors); edits a stored panel in place when there is one."""
     pv_id = state.get("pv_message_id")
     if pv_id and await _edit_panel(
             context, int(update.effective_user.id), int(pv_id),
@@ -3660,45 +3644,46 @@ async def _pv_reply(update, context, state: dict, text: str,
         text, reply_markup=keyboard, entities=_ents(text))
 
 
-async def _private_group_typed(update, context) -> bool:
-    """A private-table command typed IN THE GROUP exposes the
-    password to everyone: delete it, never create from it, and
-    redirect the player to bot PV (final audit 2026-12-18)."""
+async def _private_group_typed(update, context, text: str) -> bool:
+    """Private-table command typed IN THE GROUP (Saeed msg 2351):
+    «10m 1900 دارت» or «میز خصوصی 10m 1900 دارت» creates the table
+    right there — no PV detour."""
     msg = update.message
     user = await _ensure_user(update)
     if user is None or msg is None:
         return True
     user_id = int(user["telegram_id"])
-    try:
-        await msg.delete()
-    except Exception:
-        pass
-    pv_id = await _pv_prompt(
-        context, user_id,
-        "🔒 ساخت میز خصوصی\nمبلغ، رمز و اسم بازی رو همین‌جا بفرست:\n"
-        "10m 1900 دارت")
+    reply = msg.reply_to_message
     await rds.get_redis().set(
-        f"private_setup_pv:{user_id}",
+        f"private_setup:{user_id}",
         json.dumps({"group_chat_id": msg.chat_id,
-                    "panel_message_id": None,
-                    "pv_message_id": pv_id}),
+                    "panel_message_id": (reply.message_id
+                                         if reply is not None
+                                         and reply.from_user is not None
+                                         and reply.from_user.is_bot
+                                         else None),
+                    "pv_message_id": None}),
         ex=settings.table_ttl_seconds)
-    note = ("🔒 رمز میز خصوصی رو توی گروه ننویس؛ پیامت حذف شد. "
-            "بیا پیوی بات و مبلغ، رمز و اسم بازی رو اونجا بفرست: "
-            "10m 1900 دارت")
-    try:
-        await context.bot.send_message(
-            chat_id=msg.chat_id, text=note, entities=_ents(note))
-    except Exception:
-        pass
-    return True
+    return await _private_setup_reply(update, context,
+                                      text_override=text, force=True)
 
 
 async def _private_table_cmd(update, context, text: str) -> bool:
     parts = text.split()
     if len(parts) < 2 or parts[0] != "میز" or parts[1] != "خصوصی":
         return False
-    return await _private_group_typed(update, context)
+    if len(parts) == 2:
+        # Bare «میز خصوصی»: guide in the group, reply creates.
+        user = await _ensure_user(update)
+        if user is None or update.message is None:
+            return True
+        note = ("🔒 میز خصوصی با رمز\n"
+                "همین‌جا توی گروه بفرست: 10m 1900 دارت\n"
+                "یعنی 10m مبلغه، 1900 رمزه و دارت اسم بازیه.")
+        await update.message.reply_text(note, entities=_ents(note))
+        return True
+    return await _private_group_typed(
+        update, context, " ".join(parts[2:]))
 
 
 _PRIVATE_GAMES = {
@@ -3711,9 +3696,8 @@ _PRIVATE_GAMES = {
 
 
 async def _private_typed_cmd(update, context, text: str) -> bool:
-    """«10m 1386 بولینگ» typed in the group = password in public.
-    Recognise the shape, delete it, redirect to PV — never create
-    the table from a group-typed password (final audit)."""
+    """«10m 1386 بولینگ» typed in the group creates the private
+    table there (Saeed msg 2351)."""
     parts = text.strip().split()
     if len(parts) < 3 or _parse_coin_amount(parts[0]) is None:
         return False
@@ -3723,7 +3707,7 @@ async def _private_typed_cmd(update, context, text: str) -> bool:
             tail = rest[len(name):].strip()
             if tail and tail not in ("شیر", "خط"):
                 return False
-            return await _private_group_typed(update, context)
+            return await _private_group_typed(update, context, text)
     return False
 
 
@@ -3732,30 +3716,38 @@ def _is_private_chat(update) -> bool:
     return chat is not None and getattr(chat, "type", None) == "private"
 
 
-async def _private_setup_reply(update, context) -> bool:
-    """«10m 1900 دارت» in bot PV -> private table in the group.
-
-    The password never touches the group (final audit 2026-12-18);
-    the table edits the group panel it was opened from when there
-    is one (same-panel rule), else posts its own group panel."""
+async def _private_setup_reply(update, context, text_override=None,
+                               force=False) -> bool:
+    """«10m 1900 دارت» in the GROUP -> private table there
+    (Saeed msg 2351). Consumed only as a reply to the setup panel
+    (or a direct typed command, force=True) so ordinary group
+    chatter is never eaten; the table edits the panel it was
+    opened from when there is one (same-panel rule)."""
     msg = update.message
-    if msg is None or not msg.text or not _is_private_chat(update):
+    if msg is None or not msg.text or _is_private_chat(update):
         return False
     user = await _ensure_user(update)
     if user is None:
         return False
     user_id = int(user["telegram_id"])
-    raw = await rds.get_redis().get(f"private_setup_pv:{user_id}")
+    raw = await rds.get_redis().get(f"private_setup:{user_id}")
     if not raw:
         return False
     try:
         state = json.loads(raw)
     except ValueError:
         return False
+    if not force:
+        reply = msg.reply_to_message
+        if (int(msg.chat_id) != int(state.get("group_chat_id") or 0)
+                or reply is None
+                or int(reply.message_id)
+                != int(state.get("panel_message_id") or 0)):
+            return False
     if await db.is_banned(user_id):
         await _pv_reply(update, context, state, BANNED_TEXT)
         return True
-    parts = msg.text.strip().split()
+    parts = (text_override or msg.text).strip().split()
     game, coin_side = "wheel", None
     if len(parts) >= 3 and _parse_coin_amount(parts[0]) is not None:
         amount, password = _parse_coin_amount(parts[0]), parts[1]
@@ -3797,7 +3789,7 @@ async def _private_setup_reply(update, context) -> bool:
     if not group_chat_id or (settings.allowed_chat_id
                              and int(group_chat_id)
                              != settings.allowed_chat_id):
-        await rds.get_redis().delete(f"private_setup_pv:{user_id}")
+        await rds.get_redis().delete(f"private_setup:{user_id}")
         await _pv_reply(update, context, state,
                         "❌ گروه میز پیدا نشد؛ از پنل گروه دوباره شروع کن.")
         return True
@@ -3811,34 +3803,36 @@ async def _private_setup_reply(update, context) -> bool:
                         _insufficient_text(int(user["balance"])),
                         _charge_keyboard())
         return True
-    await rds.get_redis().delete(f"private_setup_pv:{user_id}")
+    await rds.get_redis().delete(f"private_setup:{user_id}")
     await rds.get_redis().set(
         f"table_pw:{table['id']}", password,
         ex=settings.table_ttl_seconds + 60)
     await _send_table(update, context, table)
-    await _pv_reply(update, context, state,
-                    "✅ میز خصوصی ساخته شد؛ پنلش توی گروهه. "
-                    "رمز رو فقط به بازیکنت بگو، توی گروه ننویس 🔒")
     return True
 
 
 async def _private_password_reply(update, context) -> bool:
-    """Join password in bot PV only, max 5 attempts (a 4-digit
-    password typed in the group was public, and unlimited PV
-    guesses would brute-force it — final audit 2026-12-18)."""
+    """Join password in the GROUP (Saeed msg 2351), as a reply to
+    the table panel, max 5 attempts per user+table."""
     msg = update.message
-    if msg is None or not msg.text or not _is_private_chat(update):
+    if msg is None or not msg.text or _is_private_chat(update):
         return False
     user = await _ensure_user(update)
     if user is None:
         return False
     user_id = int(user["telegram_id"])
-    raw = await rds.get_redis().get(f"table_join_pw_pv:{user_id}")
+    raw = await rds.get_redis().get(f"table_join_pw:{user_id}")
     if not raw:
         return False
     try:
         state = json.loads(raw)
     except ValueError:
+        return False
+    reply = msg.reply_to_message
+    if (int(msg.chat_id) != int(state.get("group_chat_id") or 0)
+            or reply is None
+            or int(reply.message_id)
+            != int(state.get("panel_message_id") or 0)):
         return False
     if await db.is_banned(user_id):
         await _pv_reply(update, context, state, BANNED_TEXT)
@@ -3853,7 +3847,7 @@ async def _private_password_reply(update, context) -> bool:
         await rds.get_redis().expire(
             tries_key, settings.table_ttl_seconds + 60)
         if attempts >= 5:
-            await rds.get_redis().delete(f"table_join_pw_pv:{user_id}")
+            await rds.get_redis().delete(f"table_join_pw:{user_id}")
             await _pv_reply(
                 update, context, state,
                 "❌ رمز اشتباهه و تلاش‌ها تموم شد؛ مبلغی کم نشد. "
@@ -3864,7 +3858,7 @@ async def _private_password_reply(update, context) -> bool:
                 f"❌ رمز اشتباهه؛ مبلغی از حسابت کم نشد. "
                 f"({5 - attempts} تلاش دیگه داری)")
         return True
-    await rds.get_redis().delete(f"table_join_pw_pv:{user_id}")
+    await rds.get_redis().delete(f"table_join_pw:{user_id}")
     async with rds.user_lock(user_id):
         ok, reason = await db.join_table(table_id, user_id, state.get("team"))
     if not ok:
@@ -3877,7 +3871,6 @@ async def _private_password_reply(update, context) -> bool:
                 update, context, state,
                 "❌ نشد بشینی سر این میز؛ شاید پر شده یا مهلتش تموم شده.")
         return True
-    await _pv_reply(update, context, state, "✅ به میز خصوصی پیوستی!")
     table = await db.get_table(table_id)
     if table:
         await _refresh_table(context, table)

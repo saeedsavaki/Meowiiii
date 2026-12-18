@@ -5,8 +5,9 @@ Holes closed here:
 - receipt with no source account + no reply chain credited the
   first claimer; name/@username payer matches (rename spoof);
   owner typed-amount auto-credit without readable proof;
-- private-table password typed visibly in the group (creation
-  and join), unlimited password guesses;
+- unlimited private-table password guesses (password entry
+  itself returned to the group 2026-12-18 at Saeed's order,
+  msg 2351: «رمز میز خصوصی هم تو پیوی بات نه، توی گروه بشه»);
 - admins approving/rejecting withdrawals (add/remove admin was
   reverted the same day at Saeed's correction: «اضافه کردن ادمین
   بمونه» — admins can add/remove admins again);
@@ -65,42 +66,47 @@ class DepositProofFailClosed(unittest.TestCase):
         self.assertIn("if not _is_owner(user_id):", s)
 
 
-class PrivatePasswordPvOnly(unittest.TestCase):
-    def test_no_group_password_state_keys(self):
-        self.assertNotIn("private_setup:{chat_id}", HANDLERS)
-        self.assertNotIn("table_join_pw:{", HANDLERS)
-        self.assertIn("private_setup_pv:{user_id}", HANDLERS)
-        self.assertIn("table_join_pw_pv:{user_id}", HANDLERS)
+class PrivatePasswordInGroup(unittest.TestCase):
+    """Saeed 2026-12-18 msg 2351: password entry back in the
+    group, not bot PV. Attempt cap + ban checks stay."""
 
-    def test_setup_and_join_require_private_chat(self):
+    def test_group_state_keys_no_pv(self):
+        self.assertIn("private_setup:{user_id}", HANDLERS)
+        self.assertIn("table_join_pw:{user_id}", HANDLERS)
+        self.assertNotIn("private_setup_pv", HANDLERS)
+        self.assertNotIn("table_join_pw_pv", HANDLERS)
+        self.assertNotIn("توی پیوی بات بفرست", HANDLERS)
+
+    def test_setup_and_join_are_group_panel_replies(self):
         for fn, nxt in (("async def _private_setup_reply",
                          "async def _private_password_reply"),
                         ("async def _private_password_reply", "_LINK_RE")):
             s = seg(fn, nxt)
             self.assertIn("_is_private_chat(update)", s, fn)
+            self.assertIn("panel_message_id", s, fn)
+            self.assertIn("reply_to_message", s, fn)
 
-    def test_group_typed_password_deleted_not_created(self):
+    def test_group_typed_command_creates(self):
         s = seg("async def _private_group_typed",
                 "async def _private_table_cmd")
-        self.assertIn("await msg.delete()", s)
-        self.assertNotIn("create_table", s)
-        for fn, nxt in (("async def _private_table_cmd",
-                         "_PRIVATE_GAMES = {"),
-                        ("async def _private_typed_cmd",
-                         "def _is_private_chat")):
-            s = seg(fn, nxt)
-            self.assertIn("_private_group_typed(update, context)", s, fn)
-            self.assertNotIn("create_table", s, fn)
+        self.assertIn("_private_setup_reply", s)
+        self.assertNotIn("msg.delete()", s)
+        self.assertNotIn("پیوی", s)
 
     def test_password_attempts_capped(self):
         s = seg("async def _private_password_reply", "_LINK_RE")
         self.assertIn("attempts >= 5", s)
         self.assertIn("table_pw_tries:", s)
 
-    def test_join_prompt_points_to_pv(self):
+    def test_join_prompt_points_to_group_panel(self):
         s = seg("async def _on_join", "async def _flip_coin")
-        self.assertIn("توی پیوی بات بفرست", s)
-        self.assertNotIn("در جواب پنل میز بفرست", s)
+        self.assertIn("در جواب پنل میز بفرست", s)
+        self.assertNotIn("توی پیوی", s)
+
+    def test_panel_guide_in_group(self):
+        s = seg('data == "private:open"', '# --- bank ---')
+        self.assertIn("همین‌جا توی گروه، در جواب همین پنل بفرست", s)
+        self.assertNotIn("پیوی", s)
 
 
 class AdminOwnerOnly(unittest.TestCase):
