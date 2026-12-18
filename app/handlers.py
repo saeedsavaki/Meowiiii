@@ -3588,71 +3588,79 @@ async def on_slot_dice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     user = await _ensure_user(update)
     user_id = int(user["telegram_id"])
     chat_id = update.effective_chat.id
-    table = None
+    # Pick the table this throw belongs to (Saeed 2026-12-18
+    # ~19:54 «یبار برای همیشه درستش کن که اینطوری گیر نکنه اسلات
+    # ریپ میزنیم روشون ولی جواب نمیده»): the replied-to panel
+    # first, then the thrower's other playing tables. A throw is
+    # NEVER dropped just because the replied panel is an old/
+    # finished table, a table the thrower already threw on, or a
+    # second simultaneous table exists — it lands on the first
+    # playing table (matching game emoji) where this player still
+    # owes a throw. The dice value is Telegram-generated and
+    # record_spin/set_player_score enforce one throw per table, so
+    # this cannot be forged or double-counted.
+    matched = None
     if msg.reply_to_message is not None:
-        table = await db.get_table_by_message(
+        matched = await db.get_table_by_message(
             chat_id, msg.reply_to_message.message_id)
+    mine = [t for t in await db.get_playing_tables_for_user(
+                chat_id, user_id)
+            if services.GAME_EMOJI.get(t.get("game") or "wheel")
+            == msg.dice.emoji]
+    candidates = ([matched] if matched is not None else []) + [
+        t for t in mine
+        if matched is None or t["id"] != matched["id"]]
+    table = None
+    players = []
+    me = None
+    for cand in candidates:
+        if cand["status"] != "playing":
+            continue
+        if services.GAME_EMOJI.get(cand.get("game") or "wheel") \
+                != msg.dice.emoji:
+            continue
+        cand_players = await db.get_players(cand["id"])
+        cand_me = next((pl for pl in cand_players
+                        if int(pl["user_id"]) == user_id), None)
+        if cand_me is None \
+                or len(cand_me["rounds"]) >= ROUNDS_PER_PLAYER:
+            continue
+        table, players, me = cand, cand_players, cand_me
+        break
     if table is None:
-        # Fallback (Saeed 2026-12-18: «وقتی اسلات ریپلای میزنی
-        # روشون نمیخونه»): the reply target did not match the stored
-        # table_message_id (panel edited into the table, announcement
-        # replied to, or no reply at all). With one active table per
-        # player, the thrower's own 'playing' table whose game emoji
-        # matches is unambiguous — the value is Telegram-generated and
-        # record_spin/set_player_score still enforce one throw each,
-        # so this cannot be forged or double-counted.
-        mine = [t for t in await db.get_playing_tables_for_user(
-                    chat_id, user_id)
-                if services.GAME_EMOJI.get(t.get("game") or "wheel")
-                == msg.dice.emoji]
-        if mine:
-            # Newest first (get_playing_tables_for_user ORDER BY
-            # created_at DESC). Saeed 2026-12-18 ~19:06 «بازم اسلات
-            # روش ریپ میزنی نمیخونه»: the old len==1 guard silently
-            # dropped the throw whenever a stale second 'playing'
-            # table existed. The reply is on his current table, so
-            # the newest matching playing table is the right one;
-            # record_spin/set_player_score still enforce one throw.
-            table = mine[0]
-            log.info("dice fallback: user %s emoji %s -> table %s "
-                     "(candidates=%d)", user_id, msg.dice.emoji,
-                     table["id"], len(mine))
-        else:
-            log.info("dice ignored: user %s emoji %s, no matching "
-                     "playing table (reply=%s, candidates=%d)",
-                     user_id, msg.dice.emoji,
-                     bool(msg.reply_to_message), len(mine))
-            # Never silent on a throw aimed at a bot panel: say why.
-            _rep = msg.reply_to_message
-            if _rep is not None and _rep.from_user is not None \
-                    and _rep.from_user.is_bot:
-                text = ("⚠️ پرتابت حساب نشد؛ میز فعالی که توش بازیکن "
-                        "باشی پیدا نکردم. اگه میزت تموم/منقضی شده "
-                        "مبلغت برمی‌گرده، وگرنه روی خود پنل میز "
-                        "ریپلای کن و دوباره بفرست.")
-                await msg.reply_text(text, entities=_ents(text))
-            return
+        log.info("dice not counted: user %s emoji %s matched=%s "
+                 "candidates=%d", user_id, msg.dice.emoji,
+                 matched["id"] if matched else None, len(candidates))
+        # Never silent on a throw: say exactly why it did not count.
+        if matched is not None:
+            m_players = await db.get_players(matched["id"])
+            m_me = next((pl for pl in m_players
+                         if int(pl["user_id"]) == user_id), None)
+            m_game = matched.get("game") or "wheel"
+            if m_me is None:
+                text = "⚠️ تو بازیکن این میز نیستی؛ پرتابت حساب نشد."
+            elif matched["status"] != "playing":
+                text = ("⏰ این میز دیگه در حال بازی نیست؛ "
+                        "پرتابت حساب نشد.")
+            elif services.GAME_EMOJI.get(m_game) != msg.dice.emoji:
+                emoji = services.GAME_EMOJI.get(m_game, "🎰")
+                text = (f"این میز {emoji} می‌خواد، نه "
+                        f"{msg.dice.emoji}؛ پرتابت حساب نشد.")
+            else:
+                emoji = services.GAME_EMOJI.get(m_game, "🎰")
+                text = f"تو قبلاً بازی کردی! {emoji}"
+            await msg.reply_text(text, entities=_ents(text))
+        elif msg.reply_to_message is not None \
+                and msg.reply_to_message.from_user is not None \
+                and msg.reply_to_message.from_user.is_bot:
+            text = ("⚠️ پرتابت حساب نشد؛ میز فعالی که توش بازیکن "
+                    "باشی پیدا نکردم. اگه میزت تموم/منقضی شده "
+                    "مبلغت برمی‌گرده، وگرنه روی خود پنل میز "
+                    "ریپلای کن و دوباره بفرست.")
+            await msg.reply_text(text, entities=_ents(text))
+        return
     game = table.get("game") or "wheel"
     table_id = table["id"]
-    players = await db.get_players(table_id)
-    me = next((p for p in players if int(p["user_id"]) == user_id), None)
-    if me is None:
-        text = "⚠️ تو بازیکن این میز نیستی؛ پرتابت حساب نشد."
-        await msg.reply_text(text, entities=_ents(text))
-        return
-    if table["status"] != "playing":
-        text = "⏰ این میز دیگه در حال بازی نیست؛ پرتابت حساب نشد."
-        await msg.reply_text(text, entities=_ents(text))
-        return
-    if services.GAME_EMOJI.get(game) != msg.dice.emoji:
-        emoji = services.GAME_EMOJI.get(game, "🎰")
-        text = f"این میز {emoji} می‌خواد، نه {msg.dice.emoji}؛ پرتابت حساب نشد."
-        await msg.reply_text(text, entities=_ents(text))
-        return
-    if len(me["rounds"]) >= ROUNDS_PER_PLAYER:
-        emoji = services.GAME_EMOJI.get(game, "🎰")
-        await msg.reply_text(f"تو قبلاً بازی کردی! {emoji}", entities=_ents(f"تو قبلاً بازی کردی! {emoji}"))
-        return
     if game != "wheel":
         # Telegram dice value is the score (🎲/🎯/🎳 1-6, 🏀 1-5).
         value = int(msg.dice.value)

@@ -94,6 +94,22 @@ async def dedupe_update(update: Update, context) -> None:
         raise ApplicationHandlerStop
 
 
+async def on_error(update, context) -> None:
+    """Never leave a throw silent (Saeed 2026-12-18 «اسلات ریپ
+    میزنیم روشون ولی جواب نمیده»): log every handler error, and if
+    it was a dice throw, tell the player it did not count so they
+    can throw again instead of the table looking stuck."""
+    log.exception("handler error", exc_info=context.error)
+    try:
+        msg = getattr(update, "message", None)
+        if msg is not None and getattr(msg, "dice", None) is not None:
+            text = ("⚠️ پرتابت ثبت نشد، یه خطای داخلی پیش اومد؛ "
+                    "دوباره روی پنل میز ریپلای کن و بفرست.")
+            await msg.reply_text(text, entities=_ents(text))
+    except Exception:
+        pass
+
+
 async def health_job(context) -> None:
     """Internal healthcheck every 60s: Postgres + Redis ping.
 
@@ -225,6 +241,7 @@ def build_app() -> Application:
         .build()
     )
     # Dedupe first (group -1 runs before every other handler).
+    app.add_error_handler(on_error)
     app.add_handler(TypeHandler(Update, dedupe_update), group=-1)
     app.add_handler(CommandHandler("start", handlers.start))
     app.add_handler(CommandHandler("help", handlers.help_cmd))

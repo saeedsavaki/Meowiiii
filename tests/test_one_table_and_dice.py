@@ -50,7 +50,23 @@ class DiceReading(unittest.TestCase):
         dice = HANDLERS.split("async def on_slot_dice")[1].split(
             "async def _announce_result")[0]
         self.assertIn("get_playing_tables_for_user", dice)
-        self.assertIn("len(mine) == 1", dice)
+        # throw lands on first playing table still owing a throw,
+        # even if replied panel is finished/already-thrown/second table
+        self.assertIn("for cand in candidates:", dice)
+        self.assertIn('cand["status"] != "playing"', dice)
+        self.assertIn("len(cand_me[\"rounds\"]) >= ROUNDS_PER_PLAYER", dice)
+        # handler errors never leave a throw silent
+        self.assertIn("add_error_handler(on_error)", MAIN)
+        self.assertIn("پرتابت ثبت نشد، یه خطای داخلی", MAIN)
+        self.assertNotIn("len(mine) == 1", dice)
+        # newest playing table first + panel id also matches
+        self.assertIn("ORDER BY t.created_at DESC", DB)
+        self.assertIn("panel_message_id = $2", DB)
+        # no silent drop: reason replied on the panel
+        self.assertIn("پرتابت حساب نشد؛ میز فعالی", dice)
+        self.assertIn("تو بازیکن این میز نیستی", dice)
+        # text/premium emoji throw gets guidance, not silence
+        self.assertIn("این ایموجی متنی/پریمیومه", HANDLERS)
         # forwarded/inline dice still rejected (old value, not a throw)
         self.assertIn("forward_origin", dice)
         self.assertIn("via_bot", dice)
