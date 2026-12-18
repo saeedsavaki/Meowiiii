@@ -85,9 +85,14 @@ class EntryPanel(unittest.TestCase):
         seg = seg.split("MENU_TEXT")[0]
         self.assertIn('"🃏 کازینو میویی 🤘\\n"', seg)
         # Msg 2222: six-game square removed, back to 🎮 line.
+        # Msg 2228: exact text he sent — ┌ game list / └
+        # bank-profile-rules lines under the 🎮 line.
         self.assertIn('"🎮 همه بازی‌های کازینو\\n"', seg)
-        self.assertNotIn("┌", seg)
-        self.assertNotIn("└", seg)
+        self.assertIn(
+            '"┌ گردونه شانس، تاس، بولینگ، بسکتبال، دارت و '
+            'شیر یا خط\\n"', seg)
+        self.assertIn(
+            '"└ بانک، پروفایل و قوانین هم توی همین پنله"', seg)
 
     @unittest.skipUnless(HAS_DEPS, "deps not installed")
     def test_entry_title_entities(self):
@@ -124,7 +129,16 @@ class EntryPanel(unittest.TestCase):
         self.assertIn("کازینو میویی", txt)
         self.assertIn("لطفاً قمار مورد نظر را انتخاب کنید", txt)
         self.assertIn("🎮 همه بازی‌های کازینو", txt)
-        self.assertNotIn("┌", txt)
+        # Msg 2228 exact text.
+        self.assertEqual(txt, (
+            "🃏 کازینو میویی 🤘\n"
+            "\n"
+            "❗ لطفاً قمار مورد نظر را انتخاب کنید 👇\n"
+            "\n"
+            "🎮 همه بازی‌های کازینو\n"
+            "┌ گردونه شانس، تاس، بولینگ، بسکتبال، دارت و "
+            "شیر یا خط\n"
+            "└ بانک، پروفایل و قوانین هم توی همین پنله"))
         self.assertNotIn("چرخ شانس", txt)
         for game in ("گردونه شانس", "تاس", "بولینگ", "بسکتبال",
                      "دارت", "شیر یا خط"):

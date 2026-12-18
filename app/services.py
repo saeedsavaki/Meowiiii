@@ -88,14 +88,16 @@ class MentionText(str):
 # Msg 2202 six-game sticker square was reverted by Saeed
 # 2026-12-18 msg 2222 («این ۶ تا استیکر هم حذف بشن برگرده به
 # حالت قبل»): back to the single 🎮 all-games line.
+# Msg 2228: exact text he sent («اینطوری بشه») — the game list
+# and bank/profile/rules lines hang off ┌ / └ under the 🎮 line.
 ENTRY_TEXT = (
     "🃏 کازینو میویی 🤘\n"
     "\n"
     "❗ لطفاً قمار مورد نظر را انتخاب کنید 👇\n"
     "\n"
     "🎮 همه بازی‌های کازینو\n"
-    "بولینگ، دارت، بسکتبال، تاس، گردونه شانس و شیر یا خط\n"
-    "بانک، پروفایل و قوانین هم توی همین پنله"
+    "┌ گردونه شانس، تاس، بولینگ، بسکتبال، دارت و شیر یا خط\n"
+    "└ بانک، پروفایل و قوانین هم توی همین پنله"
 )
 
 MENU_TEXT = (
