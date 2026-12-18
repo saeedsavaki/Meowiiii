@@ -15,6 +15,7 @@ from uuid import UUID
 import asyncpg
 
 from . import rules
+from .wheel import forfeit_winners
 from .config import settings
 
 SCHEMA = """
@@ -720,8 +721,16 @@ async def get_table(table_id: str) -> dict | None:
 async def get_table_by_message(chat_id: int, message_id: int) -> dict | None:
     """Find a table by its table message — used for 🎰 dice replies."""
     async with pool().acquire() as conn:
+        # Match the setup panel too: the panel is edited into the
+        # table, and some paths keep only panel_message_id — a reply
+        # to that message is still a reply to THIS table (Saeed
+        # 2026-12-18 slot replies not read). Playing first, newest
+        # first, so a stale finished table never shadows the live one.
         row = await conn.fetchrow(
-            "SELECT * FROM tables WHERE chat_id = $1 AND table_message_id = $2",
+            "SELECT * FROM tables WHERE chat_id = $1"
+            " AND (table_message_id = $2 OR panel_message_id = $2)"
+            " ORDER BY (status = 'playing') DESC, created_at DESC"
+            " LIMIT 1",
             chat_id, message_id,
         )
         return _table_dict(row) if row else None
@@ -736,7 +745,7 @@ async def get_playing_tables_for_user(chat_id: int, user_id: int) -> list[dict]:
             "SELECT t.* FROM tables t"
             " JOIN table_players p ON p.table_id = t.id"
             " WHERE t.chat_id = $1 AND p.user_id = $2"
-            " AND t.status = 'playing' ORDER BY t.created_at",
+            " AND t.status = 'playing' ORDER BY t.created_at DESC",
             chat_id, user_id)
         return [_table_dict(r) for r in rows]
 
@@ -856,6 +865,14 @@ async def record_spin(table_id: str, user_id: int, spin_result: dict) -> dict | 
     """
     async with pool().acquire() as conn:
         async with conn.transaction():
+            # Lock the table row first (same order as the expiry
+            # settle) and refuse throws on a closed/expired table:
+            # a late throw must never land after forfeit settlement.
+            table = await conn.fetchrow(
+                "SELECT status, playing_started_at FROM tables"
+                " WHERE id = $1 FOR UPDATE", UUID(table_id))
+            if table is None or table["status"] != "playing":
+                return None
             row = await conn.fetchrow(
                 "SELECT * FROM table_players WHERE table_id = $1 AND user_id = $2 FOR UPDATE",
                 UUID(table_id), user_id,
@@ -1035,6 +1052,87 @@ async def finish_table_atomic(table_id: str, winner_ids: list[int],
                 await _credit_locked(conn, balances, owner_id, commission,
                                      "commission", UUID(table_id))
             return True
+
+
+async def settle_expired_table_atomic(table_id: str) -> dict | None:
+    """Settle ONE expired table, ONE transaction (Saeed msg 2467).
+
+    Open table, or playing with no throwers: refund everyone
+    (unchanged). Playing with >=1 thrower and >=1 non-thrower:
+    non-throwers forfeit their entry; the winner(s) among throwers
+    only (wheel.forfeit_winners) split 90% of the pot, 10%
+    commission to the owner — same split as a normal finish, so
+    amount_each*len(winners)+commission == prize exactly.
+
+    Table + player rows are locked FOR UPDATE and throwers are
+    computed INSIDE the transaction, so a throw racing the expiry
+    either lands first (and counts) or is refused by the
+    record_spin/set_player_score status guard afterwards. The
+    status flip under the lock makes a second settle (double
+    expiry job) return None and pay nobody again.
+
+    Returns {"outcome": "refund"|"forfeit", "players": [...],
+    "winner_ids": [...], "forfeiter_ids": [...], "amount_each": int,
+    "commission": int} or None when already closed/not expired.
+    """
+    async with pool().acquire() as conn:
+        async with conn.transaction():
+            table = await conn.fetchrow(
+                "SELECT * FROM tables WHERE id = $1 FOR UPDATE",
+                UUID(table_id))
+            if table is None or table["status"] not in ("open", "playing"):
+                return None
+            rows = await conn.fetch(
+                "SELECT * FROM table_players WHERE table_id = $1"
+                " ORDER BY slot FOR UPDATE", UUID(table_id))
+            players = [dict(r, rounds=json.loads(r["rounds"]))
+                       for r in rows]
+            winners = (forfeit_winners(players, table["mode"])
+                       if table["status"] == "playing" else [])
+            if not winners:
+                await conn.execute(
+                    "UPDATE tables SET status = 'expired' WHERE id = $1",
+                    UUID(table_id))
+                balances = await _lock_users(
+                    conn, [int(p["user_id"]) for p in players])
+                for p in players:
+                    uid = int(p["user_id"])
+                    if uid in balances:
+                        await _credit_locked(
+                            conn, balances, uid,
+                            int(table["entry_amount"]), "refund",
+                            UUID(table_id))
+                return {"outcome": "refund", "players": players,
+                        "winner_ids": [], "forfeiter_ids": [],
+                        "amount_each": 0, "commission": 0}
+            winner_ids = [int(w["user_id"]) for w in winners]
+            forfeiter_ids = [int(p["user_id"]) for p in players
+                             if not p["rounds"]]
+            amount_each, commission = rules.payout_split(
+                int(table["prize"]), settings.commission_percent,
+                len(winner_ids))
+            await conn.execute(
+                "UPDATE tables SET status = 'finished' WHERE id = $1",
+                UUID(table_id))
+            await conn.execute(
+                "INSERT INTO users (telegram_id, balance) VALUES ($1, 0)"
+                " ON CONFLICT (telegram_id) DO NOTHING",
+                settings.owner_id)
+            balances = await _lock_users(
+                conn, [*winner_ids, settings.owner_id])
+            for uid in winner_ids:
+                if uid in balances:
+                    await _credit_locked(conn, balances, uid, amount_each,
+                                         "win", UUID(table_id))
+            if commission > 0 and settings.owner_id in balances:
+                await _credit_locked(conn, balances, settings.owner_id,
+                                     commission, "commission",
+                                     UUID(table_id))
+            return {"outcome": "forfeit", "players": players,
+                    "winner_ids": winner_ids,
+                    "forfeiter_ids": forfeiter_ids,
+                    "amount_each": amount_each,
+                    "commission": commission}
 
 
 # --- admins + bot settings (admin panel, Saeed 2026-12-11) -----------------
@@ -1469,7 +1567,10 @@ async def set_player_score(table_id: str, user_id: int, score: int,
         row = await conn.fetchrow(
             "UPDATE table_players SET rounds = $3::jsonb, total_score = $4"
             " WHERE table_id = $1 AND user_id = $2"
-            " AND rounds = '[]'::jsonb RETURNING user_id",
+            " AND rounds = '[]'::jsonb"
+            " AND EXISTS (SELECT 1 FROM tables t WHERE t.id = $1"
+            "             AND t.status = 'playing')"
+            " RETURNING user_id",
             UUID(table_id), user_id, json.dumps([result]), int(score),
         )
         return row is not None

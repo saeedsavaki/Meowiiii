@@ -112,3 +112,31 @@ def decide_winner(players: list[dict], mode: str) -> list[dict]:
         return players  # full tie — caller refunds every player's entry
     best = max(p["total_score"] for p in players)
     return [p for p in players if p["total_score"] == best]
+
+
+def forfeit_winners(players: list[dict], mode: str) -> list[dict]:
+    """Winners when a playing table expires with non-throwers
+    (Saeed, 2026-12-18 msg 2467: «اره تاییده»).
+
+    Only players who threw (non-empty rounds) can win; non-throwers
+    forfeit their entry. Returns [] when nobody threw (caller
+    refunds everyone) or when everybody threw (not an expiry
+    forfeit — the normal finish path decides). Ties among the top
+    throwers split the payout (refund-all would wrongly refund the
+    forfeiter). 2v2: team score counts throwers only; only throwers
+    of the winning team(s) are paid, so a non-thrower never profits
+    from a teammate's score."""
+    throwers = [p for p in players if p.get("rounds")]
+    if not throwers or len(throwers) == len(players):
+        return []
+    if mode == "2v2":
+        team_scores: dict = {}
+        for p in players:
+            team_scores.setdefault(p["team"], 0)
+        for p in throwers:
+            team_scores[p["team"]] += p["total_score"]
+        best = max(team_scores.values())
+        winning = {t for t, sc in team_scores.items() if sc == best}
+        return [p for p in throwers if p["team"] in winning]
+    best = max(p["total_score"] for p in throwers)
+    return [p for p in throwers if p["total_score"] == best]

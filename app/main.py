@@ -28,7 +28,7 @@ from telegram.ext import (
     filters,
 )
 
-from . import backup, db, handlers, logguard, redis_client as rds
+from . import backup, db, handlers, logguard, redis_client as rds, services
 from .config import fmt, settings
 from .premium import premium_entities as _ents
 
@@ -39,22 +39,40 @@ log = logging.getLogger("meowie-bot-casino")
 
 
 async def expire_tables(context) -> None:
-    """JobQueue task, every 10s: refund + close tables past their TTL —
-    open tables that never filled, AND playing tables whose players
-    never spun/threw in time (2026-12-14; entries must not lock)."""
+    """JobQueue task, every 10s: settle tables past their TTL.
+
+    Open / nobody threw: refund everyone (2026-12-14). Playing with
+    throwers and non-throwers: non-throwers forfeit, winner among
+    throwers takes 90% of the pot (Saeed, 2026-12-18 msg 2467).
+    Settlement is one atomic transaction (db.settle_expired_table_
+    atomic); the result edits the SAME table panel."""
     for table in await db.expired_tables():
-        refunded = await db.refund_table_atomic(
-            table["id"], "expired", ("open", "playing"))
-        if refunded is None:
-            continue  # a concurrent caller already refunded it
+        settled = await db.settle_expired_table_atomic(table["id"])
+        if settled is None:
+            continue  # a concurrent caller already settled it
+        if settled["outcome"] == "forfeit":
+            players = settled["players"]
+            names = await services._names(
+                [int(p["user_id"]) for p in players])
+            forfeiters = " و ".join(
+                names.get(uid, str(uid))
+                for uid in settled["forfeiter_ids"])
+            text = services.result_text(
+                table, players, names, settled["winner_ids"],
+                settled["amount_each"], settled["commission"],
+                note=(f"⏰ مهلت تموم شد و {forfeiters} پرتاب نکرد؛ "
+                      "ورودیش سوخت و برنده از بین پرتاب‌کننده‌ها "
+                      "مشخص شد."))
+        else:
+            text = "⏰ مهلت این میز تموم شد، میز بسته شد و ورودی همه برگشت."
         try:
             await context.bot.edit_message_text(
-                chat_id=table["chat_id"], message_id=table["table_message_id"],
-                text="⏰ مهلت این میز تموم شد، میز بسته شد و ورودی همه برگشت.",
-            entities=_ents("⏰ مهلت این میز تموم شد، میز بسته شد و ورودی همه برگشت."))
+                chat_id=table["chat_id"],
+                message_id=table["table_message_id"],
+                text=text, entities=handlers._ents(text))
         except Exception:
             pass
-        log.info("expired table %s, refunded", table["id"])
+        log.info("expired table %s, %s", table["id"], settled["outcome"])
 
 
 async def dedupe_update(update: Update, context) -> None:
