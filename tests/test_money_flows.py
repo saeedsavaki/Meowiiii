@@ -45,7 +45,9 @@ class ReceiptPayer(unittest.TestCase):
         by_name = {"telegram_id": 2, "username": None,
                    "first_name": "سعید", "bank_account": None}
         self.assertTrue(_receipt_payer_matches(self.RECEIPT, by_account))
-        self.assertTrue(_receipt_payer_matches(self.RECEIPT, by_name))
+        # 2026-12-18 second audit: receipt shows the payer ACCOUNT,
+        # so a name-only match (rename spoof) must not claim it.
+        self.assertFalse(_receipt_payer_matches(self.RECEIPT, by_name))
 
     def test_stranger_cannot_claim(self):
         from app.handlers import _receipt_payer_matches
@@ -53,14 +55,16 @@ class ReceiptPayer(unittest.TestCase):
                     "first_name": "علی", "bank_account": "999999999999"}
         self.assertFalse(_receipt_payer_matches(self.RECEIPT, stranger))
 
-    def test_receipt_without_payer_identity_keeps_old_guard(self):
+    def test_receipt_without_payer_identity_is_not_proof(self):
         from app.handlers import _receipt_payer_matches
         receipt = ("✅ تراکنش موفقیت آمیز بود\n"
                    "مبلغ کارت به کارت: 20,000,000\n"
                    "حساب مقصد: 445566778899\n")
         user = {"telegram_id": 3, "username": None,
                 "first_name": "علی", "bank_account": None}
-        self.assertTrue(_receipt_payer_matches(receipt, user))
+        # Final audit: no payer identity = ambiguous proof, never
+        # first-claimer auto-credit (manual owner approval instead).
+        self.assertFalse(_receipt_payer_matches(receipt, user))
 
 
 @unittest.skipUnless(HAS_DEPS, "telegram/asyncpg not installed")

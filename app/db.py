@@ -299,6 +299,8 @@ async def deduct(telegram_id: int, amount: int, kind: str, table_id: UUID | None
     Returns the new balance, or None if funds are insufficient.
     This single statement is the double-spend guard.
     """
+    if amount <= 0:
+        return None  # a negative "deduct" would mint balance
     async with pool().acquire() as conn:
         async with conn.transaction():
             row = await conn.fetchrow(
@@ -321,6 +323,8 @@ async def deduct(telegram_id: int, amount: int, kind: str, table_id: UUID | None
 
 
 async def credit(telegram_id: int, amount: int, kind: str, table_id: UUID | None = None) -> int:
+    if amount <= 0:
+        raise ValueError("credit amount must be positive")
     async with pool().acquire() as conn:
         async with conn.transaction():
             row = await conn.fetchrow(
@@ -338,35 +342,26 @@ async def credit(telegram_id: int, amount: int, kind: str, table_id: UUID | None
 
 
 async def find_user_by_payer(payer: dict) -> dict | None:
-    """Casino user matching a receipt's payer fields (telegram_id,
-    username, bank_account, or a UNIQUE first_name), else None.
-    Used for instant auto-charge when the receipt lands."""
+    """Casino user matching a receipt's STRONG payer identity only:
+    labelled telegram_id, or source account == registered account.
+    Name/@username never match (rename/recycled-username spoof —
+    final audit 2026-12-18); ambiguous receipts go to manual
+    owner approval instead of auto-charging a guessed payer."""
     async with pool().acquire() as conn:
-        if payer.get("telegram_id"):
+        if payer.get("account"):
+            row = await conn.fetchrow(
+                "SELECT * FROM users WHERE bank_account = $1",
+                payer["account"])
+            if row:
+                return dict(row)
+            if payer.get("telegram_id") is None:
+                return None
+        if payer.get("telegram_id") is not None:
             row = await conn.fetchrow(
                 "SELECT * FROM users WHERE telegram_id = $1",
                 int(payer["telegram_id"]))
             if row:
                 return dict(row)
-        if payer.get("username"):
-            row = await conn.fetchrow(
-                "SELECT * FROM users WHERE lower(username) = lower($1)",
-                payer["username"])
-            if row:
-                return dict(row)
-        if payer.get("account"):
-            # Account identified but unregistered: never fall back
-            # to a name match (rename spoof) — leave for manual claim.
-            row = await conn.fetchrow(
-                "SELECT * FROM users WHERE bank_account = $1",
-                payer["account"])
-            return dict(row) if row else None
-        if payer.get("name"):
-            rows = await conn.fetch(
-                "SELECT * FROM users WHERE first_name = $1",
-                payer["name"])
-            if len(rows) == 1:
-                return dict(rows[0])
     return None
 
 
@@ -380,6 +375,8 @@ async def claim_deposit(telegram_id: int, chat_id: int,
     the new balance, or None when this receipt was already claimed
     (nothing is credited in that case).
     """
+    if amount <= 0:
+        return None
     async with pool().acquire() as conn:
         async with conn.transaction():
             if tx_key:
@@ -483,6 +480,8 @@ async def withdraw_deduct(telegram_id: int, amount: int) -> tuple[int, int, int]
     insufficient — in that case no number is consumed and no row
     is written.
     """
+    if amount <= 0:
+        return None
     async with pool().acquire() as conn:
         async with conn.transaction():
             row = await conn.fetchrow(
@@ -576,6 +575,10 @@ async def transfer(sender_id: int, recipient_id: int, amount: int,
     or the admin entry-volume stat. میولدارها is balance-based and
     naturally reflects transfers.
     """
+    if amount <= 0 or fee < 0 or sender_id == recipient_id:
+        # Self-transfer would overwrite the debit with the credit
+        # update and mint amount-fee (final audit 2026-12-18).
+        return None
     total = amount + fee
     async with pool().acquire() as conn:
         async with conn.transaction():

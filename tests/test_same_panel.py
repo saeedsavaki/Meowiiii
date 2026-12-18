@@ -73,9 +73,13 @@ class SamePanel(unittest.TestCase):
     def test_private_flows_no_extra_messages(self):
         # Typed private table: table panel only, no extra note.
         self.assertNotIn("میز خصوصی ساخته شد؛ فقط کسی", HANDLERS)
+        # Password entry is in bot PV now (final audit); the PV
+        # prompt panel edits in place via _pv_reply, and the table
+        # edits its group panel via _send_table.
         s = seg("async def _private_setup_reply",
                 "async def _private_password_reply")
-        self.assertIn("_edit_reply_panel(", s)
+        self.assertIn("_pv_reply(", s)
+        self.assertIn("_send_table(update, context, table)", s)
         self.assertNotIn("msg.reply_text(", s)
         # Correct password: table panel refresh only.
         s = seg("async def _private_password_reply", "_LINK_RE")

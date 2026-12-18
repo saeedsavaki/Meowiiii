@@ -74,9 +74,11 @@ class Wiring(unittest.TestCase):
     def test_panel_source_and_owner_checks_wired(self):
         self.assertIn("def _panel_source_ok", HANDLERS)
         self.assertIn("def _panel_owner_mismatch", HANDLERS)
-        # auto-charge, any-reply claim, ثبت تراکنش
-        self.assertGreaterEqual(HANDLERS.count("_panel_source_ok("), 4)
-        self.assertGreaterEqual(HANDLERS.count("_panel_owner_mismatch("), 4)
+        # Strong-proof gate (final audit) wraps panel-source +
+        # payer + reply-chain checks for every auto-credit path.
+        self.assertGreaterEqual(
+            HANDLERS.count("_deposit_proof_strong("), 4)
+        self.assertGreaterEqual(HANDLERS.count("_panel_owner_mismatch("), 2)
 
     def test_tx_key_no_claimer_fallback(self):
         self.assertNotIn('or str(telegram_id)\n    limit', HANDLERS)
