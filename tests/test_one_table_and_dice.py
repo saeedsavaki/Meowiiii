@@ -37,8 +37,11 @@ class OneActiveTable(unittest.TestCase):
 
 class DiceReading(unittest.TestCase):
     def test_all_game_dice_filters_registered(self):
-        for f in ("SLOT_MACHINE", "DICE", "BOWLING", "BASKETBALL", "DARTS"):
-            self.assertIn(f"filters.Dice.{f}", MAIN)
+        # Dice.ALL (2026-12-20): every throw reaches on_slot_dice,
+        # which checks the emoji itself — no per-emoji filter can
+        # drop a slot throw before the handler sees it.
+        self.assertIn("filters.Dice.ALL", MAIN)
+        self.assertIn("filters.Sticker.ALL", MAIN)
 
     def test_game_emoji_map_complete(self):
         for game, emoji in (("wheel", "🎰"), ("dice", "🎲"),

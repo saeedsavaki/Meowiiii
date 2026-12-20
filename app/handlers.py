@@ -3357,7 +3357,26 @@ async def _edit_panel(context: ContextTypes.DEFAULT_TYPE, chat_id: int,
         )
         return True
     except Exception as exc:
-        return "not modified" in str(exc).lower()
+        if "not modified" in str(exc).lower():
+            return True
+        # Never swallow a panel-edit failure silently (Saeed
+        # 2026-12-20: slot scores looked unrecorded because the
+        # panel never updated and nothing was logged). Log it and
+        # retry once WITHOUT premium/mention entities — a bad
+        # custom-emoji id must not hide a recorded score.
+        log.warning("panel edit failed chat=%s message=%s: %s",
+                    chat_id, message_id, exc)
+        try:
+            await context.bot.edit_message_text(
+                chat_id=chat_id, message_id=message_id,
+                text=str(text), reply_markup=keyboard, entities=[])
+            return True
+        except Exception as exc2:
+            if "not modified" in str(exc2).lower():
+                return True
+            log.warning("panel edit retry (plain) failed chat=%s "
+                        "message=%s: %s", chat_id, message_id, exc2)
+            return False
 
 
 def _table_keyboard(table: dict) -> InlineKeyboardMarkup:
@@ -3567,15 +3586,35 @@ async def on_slot_dice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     msg = update.message
     if msg is None or msg.dice is None or update.effective_user is None:
         return
+    # Every throw is logged on arrival (Saeed 2026-12-20: slot
+    # spun, both players, no score, bot silent — with no log line
+    # there was no way to tell whether the update even arrived).
+    log.info("dice throw received: user=%s chat=%s emoji=%s "
+             "value=%s reply_to=%s",
+             update.effective_user.id,
+             update.effective_chat.id if update.effective_chat else None,
+             msg.dice.emoji, msg.dice.value,
+             msg.reply_to_message.message_id
+             if msg.reply_to_message else None)
     if _is_deposit_guide_reply(msg):
+        log.info("dice not counted: deposit-guide reply user=%s",
+                 update.effective_user.id)
         return  # throw at the deposit guide: total silence, no count
     if not await _player_allowed(update):
+        log.info("dice not counted: chat not allowed user=%s chat=%s",
+                 update.effective_user.id,
+                 update.effective_chat.id
+                 if update.effective_chat else None)
         return
     if getattr(msg, "forward_origin", None) is not None \
             or getattr(msg, "forward_from", None) is not None \
             or getattr(msg, "via_bot", None) is not None:
+        log.info("dice not counted: forwarded/inline user=%s",
+                 update.effective_user.id)
         return  # a forwarded/inline dice keeps its old value — not a throw
     if msg.dice.emoji not in services.GAME_EMOJI.values():
+        log.info("dice not counted: emoji %s is not a game emoji "
+                 "user=%s", msg.dice.emoji, update.effective_user.id)
         return
     # Banned users cannot spin.
     if await db.is_banned(int(update.effective_user.id)):
@@ -3690,8 +3729,46 @@ async def on_slot_dice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     players = await db.get_players(table_id)
     if services.all_spins_done(players):
         await _finish_game(context, table, players)
-    else:
-        await _refresh_table(context, table)
+    elif not await _refresh_table(context, table):
+        # Score IS recorded; only the panel edit failed. Say so in
+        # a fresh message instead of looking unrecorded/silent.
+        text = (f"✅ امتیازت ثبت شد: {msg.dice.emoji} "
+                f"{int(msg.dice.value)}")
+        try:
+            await msg.reply_text(text, entities=_ents(text))
+        except Exception:
+            log.exception("score fallback message failed table=%s",
+                          table_id)
+
+
+async def on_slot_sticker(update: Update,
+                          context: ContextTypes.DEFAULT_TYPE) -> None:
+    """A game STICKER replying to a table panel is not a throw.
+
+    Stickers carry no Telegram dice value, so they can never
+    count (a winning sticker could be resent). Warn instead of
+    silence (Saeed 2026-12-20) — only on a reply to a bot panel,
+    so ordinary sticker chatter in the group stays untouched."""
+    msg = update.message
+    if msg is None or msg.sticker is None \
+            or update.effective_user is None:
+        return
+    if (msg.sticker.emoji or "") not in services.GAME_EMOJI.values():
+        return
+    rep = msg.reply_to_message
+    if rep is None or rep.from_user is None or not rep.from_user.is_bot:
+        return
+    if _is_deposit_guide_reply(msg):
+        return
+    if not await _player_allowed(update):
+        return
+    log.info("sticker throw rejected: user=%s emoji=%s",
+             update.effective_user.id, msg.sticker.emoji)
+    text = ("⚠️ این استیکره، پرتاب واقعی نیست و حساب نشد. "
+            "دکمه «کپی ایموجی» زیر میز رو بزن، بعد روی همین پنل "
+            "ریپلای کن و ایموجی ساده رو تنها بفرست تا اسلات "
+            "واقعی بچرخه.")
+    await msg.reply_text(text, entities=_ents(text))
 
 
 async def _announce_result(context: ContextTypes.DEFAULT_TYPE,

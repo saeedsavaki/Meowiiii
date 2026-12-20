@@ -250,11 +250,17 @@ def build_app() -> Application:
     # THE spin: a 🎰 slot-machine dice message replying to a table
     # message (🎲/🎳/🏀/🎯 for the mini-game duels). Registered BEFORE
     # the text router; dice messages have no text anyway.
+    # Dice.ALL, not the per-emoji filters: every dice throw must
+    # reach on_slot_dice, which checks the emoji itself and never
+    # leaves a throw silent (Saeed 2026-12-20: slot throws spun
+    # but no score was recorded and the bot said nothing, while
+    # the other games worked).
     app.add_handler(MessageHandler(
-        filters.Dice.SLOT_MACHINE | filters.Dice.DICE
-        | filters.Dice.BOWLING | filters.Dice.BASKETBALL
-        | filters.Dice.DARTS,
-        handlers.on_slot_dice))
+        filters.Dice.ALL, handlers.on_slot_dice))
+    # A slot STICKER is not a dice roll (no dice.value); warn
+    # instead of silence when it replies to a table panel.
+    app.add_handler(MessageHandler(
+        filters.Sticker.ALL, handlers.on_slot_sticker))
     # Plain-text router handles موجودی / قمار / کازینو
     # and replies to the setup panel. Commands are excluded.
     # Welcome new group members (text set in the admin panel).
