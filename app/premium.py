@@ -341,6 +341,14 @@ _ENTRY_ROCK: tuple[tuple[str, str, str], ...] = (
     ("🪙", " ┘\n", "coin_flip"),
 )
 
+# Saeed 2026-12-22: standing Meowie-pack cat before the last
+# rules line («بازی کنین و لذت ببرین»). 🐱 everywhere else
+# keeps the generic cat mapping in _MAP; the exact suffix
+# scopes this override to that one line.
+_RULES_CAT_STANDING: tuple[tuple[str, str, str], ...] = (
+    ("🐱", " بازی کنین و لذت ببرین", "cat_standing"),
+)
+
 
 def premium_entities(text: str) -> list[MessageEntity]:
     """Custom-emoji entities for ``text`` (``[]`` when none apply).
@@ -382,9 +390,11 @@ def premium_entities(text: str) -> list[MessageEntity]:
             continue
         # Scoped overrides instead of the generic mapping:
         # change-account guide MeowieeeQ keycaps (_GUIDE_KEYCAPS)
-        # and the entry-panel 🤘 beside «میویی» (_ENTRY_ROCK).
+        # the entry-panel 🤘 beside «میویی» (_ENTRY_ROCK), and
+        # the standing cat on the last rules line.
         guide_hit = False
-        for emoji, suffix, concept in _GUIDE_KEYCAPS + _ENTRY_ROCK:
+        for emoji, suffix, concept in (_GUIDE_KEYCAPS + _ENTRY_ROCK
+                                       + _RULES_CAT_STANDING):
             if text.startswith(emoji + suffix, i):
                 emoji_id = premium_emoji_id(concept)
                 if emoji_id is not None:

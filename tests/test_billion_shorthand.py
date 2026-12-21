@@ -197,9 +197,26 @@ class HelpTextsSayShorthandForms(unittest.TestCase):
         # visual order م، m، b and 10م، 10m، 10b.
         self.assertIn(
             "💰 مبلغ کوتاه\n"
-            "🤘 دستورهای کوتاه مبلغ م، \u200fm، \u200fb همه جای بات کار "
+            "🤘 دستورهای مبلغ کوتاه م، \u200fm، \u200fb همه جای بات کار "
             "می‌کنن، برای مثال: \u200f10م، \u200f10m، \u200f10b.\n",
             services.RULES_TEXT)
+
+    def test_rules_end_with_standing_cat(self):
+        # Saeed 2026-12-22 03:22: last rules line «بازی کنین و
+        # لذت ببرین» with his standing Meowie-pack cat before
+        # it (6037086549009506161). Only that 🐱 gets the
+        # standing sticker; every other 🐱 keeps emoji_cat,
+        # and the panel stays within Telegram's 50 cap.
+        from app.premium import premium_entities
+        self.assertTrue(services.RULES_TEXT.endswith(
+            "\n\n🐱 بازی کنین و لذت ببرین"))
+        ents = premium_entities(services.RULES_TEXT)
+        self.assertLessEqual(len(ents), 50)
+        self.assertEqual(ents[-1].custom_emoji_id,
+                         "6037086549009506161")
+        other = premium_entities("🐱 برداشت میوپوینت")
+        self.assertEqual(other[0].custom_emoji_id,
+                         "5818862056723455339")
 
     def test_bank_guide_has_no_added_amount_explanation(self):
         # Saeed 2026-12-22 02:45: «این توضیح اضافه ای که تو راهنما

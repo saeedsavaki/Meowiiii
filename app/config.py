@@ -267,6 +267,11 @@ class Settings:
     emoji_bolt: str = os.getenv("EMOJI_BOLT", "5411590687663608498")
     emoji_game: str = os.getenv("EMOJI_GAME", "5361741454685256344")
     emoji_cat: str = os.getenv("EMOJI_CAT", "5818862056723455339")
+    # Saeed 2026-12-22: standing Meowie-pack cat for the last
+    # rules line only («بازی کنین و لذت ببرین»); every other
+    # 🐱 keeps emoji_cat above. Scoped in premium.py.
+    emoji_cat_standing: str = os.getenv(
+        "EMOJI_CAT_STANDING", "6037086549009506161")
     emoji_exclaim: str = os.getenv("EMOJI_EXCLAIM", "5818716826699307883")
     emoji_double_exclaim: str = os.getenv("EMOJI_DOUBLE_EXCLAIM", "5440660757194744323")
     emoji_paperclip: str = os.getenv("EMOJI_PAPERCLIP", "5305265301917549162")
