@@ -161,6 +161,23 @@ class HelpTextsSayShorthandForms(unittest.TestCase):
                        "10م یا 10m یا ۱۰م یا 1b"):
             self.assertIn(needle, HANDLERS, needle)
 
+    def test_every_amount_retry_explains_forms(self):
+        # Saeed 2026-12-22 01:43: «همه توضیحات داشته باشن» — retry
+        # prompts that ask for an amount again carry the hint too.
+        self.assert_forms(handlers.AMOUNT_HINT)
+        self.assert_forms(handlers._min_entry_text())
+        for needle in ("یه مبلغ دیگه در جواب همون پنل بفرست 👇\\n"
+                       "{AMOUNT_HINT}",
+                       "یه مبلغ بالاتر در جواب همین پنل بفرست 👇\\n"
+                       "{AMOUNT_HINT}",
+                       "ثبت تراکنش ۱۰م یا ثبت تراکنش 1b",
+                       "حداقل واریز",
+                       "حداقل انتقال"):
+            self.assertIn(needle, HANDLERS, needle)
+        # both withdrawal insufficient-balance retries
+        self.assertEqual(HANDLERS.count(
+            "یه مبلغ کمتر در جواب همین پنل بفرست 👇\\n{AMOUNT_HINT}"), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

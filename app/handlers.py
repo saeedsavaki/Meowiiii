@@ -169,6 +169,11 @@ def _parse_coin_amount(raw: str) -> int | None:
     return int(value)
 
 
+# Saeed 2026-12-22: every amount prompt/retry explains the
+# shorthand forms («همه توضیحات داشته باشن»).
+AMOUNT_HINT = "مبلغ کوتاه: 10م یا 10m یا ۱۰م یعنی ۱۰ میلیون، 1b یعنی ۱ میلیارد"
+
+
 async def _ensure_user(update: Update) -> dict | None:
     user = update.effective_user
     if user is None:
@@ -1788,7 +1793,7 @@ async def _mini_amount_reply(update: Update,
     if error:
         await _edit_reply_panel(
             update, context, state.get("panel_message_id"),
-            f"{error}\nیه مبلغ دیگه در جواب همون پنل بفرست 👇",
+            f"{error}\nیه مبلغ دیگه در جواب همون پنل بفرست 👇\n{AMOUNT_HINT}",
             _mini_game_keyboard(game, state.get("coin_side")))
     return True
 
@@ -1929,14 +1934,14 @@ async def _bank_withdraw_reply(update: Update, context: ContextTypes.DEFAULT_TYP
     if amount < settings.min_entry:
         await _edit_reply_panel(update, context, panel_id,
             f"❌ حداقل برداشت {fmt(settings.min_entry)} میوپوینت است.\n"
-            "یه مبلغ بالاتر در جواب همین پنل بفرست 👇",
+            f"یه مبلغ بالاتر در جواب همین پنل بفرست 👇\n{AMOUNT_HINT}",
             _back_keyboard("bank:open"))
         return True
     if amount > int(user["balance"]):
         await _edit_reply_panel(update, context, panel_id,
             "❌ موجودیت برای این برداشت کافی نیست.\n"
             f"موجودی حسابت: 💰 {fmt(int(user['balance']))}\n"
-            "یه مبلغ کمتر در جواب همین پنل بفرست 👇",
+            f"یه مبلغ کمتر در جواب همین پنل بفرست 👇\n{AMOUNT_HINT}",
             _back_keyboard("bank:open"))
         return True
     # Claim the prompt atomically (GETDEL) BEFORE deducting: two
@@ -1958,7 +1963,7 @@ async def _bank_withdraw_reply(update: Update, context: ContextTypes.DEFAULT_TYP
         await _edit_reply_panel(update, context, panel_id,
             "❌ موجودیت برای این برداشت کافی نیست.\n"
             f"موجودی حسابت: 💰 {fmt(int(user['balance']))}\n"
-            "یه مبلغ کمتر در جواب همین پنل بفرست 👇",
+            f"یه مبلغ کمتر در جواب همین پنل بفرست 👇\n{AMOUNT_HINT}",
             _back_keyboard("bank:open"))
         return True
     # withdraw_deduct returns (new_balance, withdraw_no, fee_amount);
@@ -2448,7 +2453,8 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             err = ("❌ تراکنشی با این مبلغ توی «تراکنش‌های اخیر» نیست؛ "
                    "پرداخت کامل نشده یا هنوز ثبت نشده. اول کارت‌به‌کارت "
                    "رو کامل کن، بعد روی پنل تراکنش‌های اخیر ریپلای بزن "
-                   "و بنویس: ثبت تراکنش")
+                   "و بنویس: ثبت تراکنش 10م یا ثبت تراکنش 10m یا "
+                   "ثبت تراکنش ۱۰م یا ثبت تراکنش 1b")
             await msg.reply_text(err, entities=_ents(err))
             return
         if _entries and _intent:
@@ -2560,7 +2566,7 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         return
     if amount < settings.min_entry:
         await msg.reply_text(
-            f"❌ حداقل واریز {fmt(settings.min_entry)} میو پوینت است.", entities=_ents(f"❌ حداقل واریز {fmt(settings.min_entry)} میو پوینت است."))
+            f"❌ حداقل واریز {fmt(settings.min_entry)} میو پوینت است.\n{AMOUNT_HINT}", entities=_ents(f"❌ حداقل واریز {fmt(settings.min_entry)} میو پوینت است.\n{AMOUNT_HINT}"))
         return
     if _panel_owner_mismatch(receipt, int(user["telegram_id"])):
         await msg.reply_text(
@@ -2723,7 +2729,7 @@ async def transfer_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE,
         return
     if amount < settings.transfer_min:
         await msg.reply_text(
-            f"❌ حداقل انتقال {fmt(settings.transfer_min)} میوپوینت است.", entities=_ents(f"❌ حداقل انتقال {fmt(settings.transfer_min)} میوپوینت است."))
+            f"❌ حداقل انتقال {fmt(settings.transfer_min)} میوپوینت است.\n{AMOUNT_HINT}", entities=_ents(f"❌ حداقل انتقال {fmt(settings.transfer_min)} میوپوینت است.\n{AMOUNT_HINT}"))
         return
     # Fee rounds UP (Saeed 2026-12-12 ~08:59 Tehran): even under
     # 10 coins the 10% fee must still be deducted, never 0 —
@@ -2755,7 +2761,8 @@ async def transfer_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE,
 
 
 def _min_entry_text() -> str:
-    return f"❌ حداقل مبلغ شرط {fmt(settings.min_entry)} میوپوینت است."
+    return (f"❌ حداقل مبلغ شرط {fmt(settings.min_entry)} میوپوینت است.\n"
+            + AMOUNT_HINT)
 
 
 def _entry_keyboard() -> InlineKeyboardMarkup:
