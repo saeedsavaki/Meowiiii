@@ -160,11 +160,12 @@ class ResultPanel(unittest.TestCase):
             self.assertIn(sticker, covered)
 
     def test_money_sticker_is_saeeds_sent_pick(self):
-        # Saeed 2026-12-17 msg 2029: «💲 اینم بزار برای استیکر پول».
+        # Saeed 2026-12-22 sent the new premium money sticker id
+        # for every money spot.
         for txt in ("💰", "💸", "💲"):
             ents = premium_entities(txt)
             self.assertEqual([e.custom_emoji_id for e in ents],
-                             ["5395490830955851404"])
+                             ["5990020519263477551"])
 
     def test_lock_sticker_is_saeeds_sent_pick(self):
         # Saeed 2026-12-17 msg 2032: «🗝 اینم برای استیکر قفل».
