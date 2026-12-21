@@ -190,10 +190,16 @@ class HelpTextsSayShorthandForms(unittest.TestCase):
 
     def test_bank_guide_has_no_added_amount_explanation(self):
         # Saeed 2026-12-22 02:45: «این توضیح اضافه ای که تو راهنما
-        # بانک کردی پاک کن» — the added short-amount explanation
-        # is gone from the deposit guide and the rules bank
-        # section; the withdraw panel keeps its own line.
+        # بانک کردی پاک کن» and 02:47: «پنل راهنما بانک مثل اولش
+        # بشه» — deposit guide is back to its original text from
+        # before the 2026-12-22 amount explanations; the withdraw
+        # panel keeps its own line.
         guide = services.deposit_guide_text()
+        self.assertIn("3️⃣ مبلغ و شماره حساب واسطه رو با هم بفرست. "
+                      "مثال:\n5m ", guide)
+        self.assertIn("ثبت تراکنش 5m تا ادمین بررسی کنه.", guide)
+        self.assertNotIn("10b", guide)
+        self.assertNotIn("\u200f", guide)
         self.assertNotIn("(مبلغ کوتاه", guide)
         self.assertNotIn("(برای مثال:", guide)
         bank_rules = services.RULES_TEXT.split("🏦 بانک")[1] \
@@ -206,7 +212,8 @@ class HelpTextsSayShorthandForms(unittest.TestCase):
     def test_other_amount_texts_explain_forms(self):
         self.assert_forms(services.AMOUNT_PROMPT)
         self.assert_forms(services.transfer_usage_text())
-        self.assert_forms(services.deposit_guide_text())
+        # deposit guide restored to its original text (Saeed
+        # 2026-12-22 02:47), no short-amount forms there
         self.assert_forms(services.RULES_TEXT)
         self.assert_forms(handlers._mini_game_text("dice"))
         # error messages / guides in handlers source
