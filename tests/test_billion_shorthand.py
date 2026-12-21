@@ -188,6 +188,19 @@ class HelpTextsSayShorthandForms(unittest.TestCase):
             self.assertNotIn('"مثال: 5000000', src)
             self.assertNotIn("مبلغ کوتاه: 10م", src)
 
+    def test_rules_say_shorthand_works_everywhere(self):
+        # Saeed 2026-12-22 03:14/03:18: rules get a clear line
+        # that the short amount commands م، m، b work everywhere
+        # in the bot, examples 10م، 10m، 10b comma-separated with
+        # no «و» between them and 10b last, not in the middle.
+        # RLM before the Latin commands/examples keeps the RTL
+        # visual order م، m، b and 10م، 10m، 10b.
+        self.assertIn(
+            "💰 مبلغ کوتاه\n"
+            "🤘 دستورهای کوتاه مبلغ م، \u200fm، \u200fb همه جای بات کار "
+            "می‌کنن، برای مثال: \u200f10م، \u200f10m، \u200f10b.\n",
+            services.RULES_TEXT)
+
     def test_bank_guide_has_no_added_amount_explanation(self):
         # Saeed 2026-12-22 02:45: «این توضیح اضافه ای که تو راهنما
         # بانک کردی پاک کن» and 02:47: «پنل راهنما بانک مثل اولش
