@@ -25,27 +25,27 @@ def _slot_offsets(text):
     for e in premium_entities(text):
         frag = raw[e.offset * 2:(e.offset + e.length) * 2].decode(
             "utf-16-le")
-        if frag in ("🍇", "🍋", "7️⃣", "B", "A", "R"):
+        if frag in ("🍇", "🍋", "7️⃣", "🅱️", "🅰️", "®️"):
             out.append(frag)
     return out
 
 
 class SlotPriorityUnderCap(unittest.TestCase):
     def test_long_panel_slot_symbols_at_end_survive(self):
-        text = "🔥 " * 60 + "امتیاز: 57 | 🍋 7️⃣ BAR 🍇"
+        text = "🔥 " * 60 + "امتیاز: 57 | 🍋 7️⃣ 🅱️🅰️®️ 🍇"
         ents = premium_entities(text)
         self.assertEqual(len(ents), MAX_CUSTOM_EMOJI_ENTITIES)
         self.assertEqual(
             sorted(_slot_offsets(text)),
-            sorted(["🍋", "7️⃣", "B", "A", "R", "🍇"]))
+            sorted(["🍋", "7️⃣", "🅱️", "🅰️", "®️", "🍇"]))
 
     def test_result_panel_slot_symbols_premium(self):
         text = ("قمار ( گردونه شانس ) با موفقیت به اتمام رسید🎰\n"
-                "🐱 امتیاز: 57 | 🍋 7️⃣ BAR\n"
+                "🐱 امتیاز: 57 | 🍋 7️⃣ 🅱️🅰️®️\n"
                 "🐱 امتیاز: 22 | 🍇🍇🍇")
         self.assertEqual(
             sorted(_slot_offsets(text)),
-            sorted(["🍋", "7️⃣", "B", "A", "R", "🍇", "🍇", "🍇"]))
+            sorted(["🍋", "7️⃣", "🅱️", "🅰️", "®️", "🍇", "🍇", "🍇"]))
 
 
 @unittest.skipIf(_ents is None, 'handlers deps stubbed by earlier tests')

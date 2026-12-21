@@ -43,6 +43,23 @@ from __future__ import annotations
 ROUNDS_PER_PLAYER = 1
 
 SYMBOLS = ["BAR", "🍇", "🍋", "7️⃣"]
+# Display form of the BAR symbol (Saeed 2026-12-22 screenshot:
+# every table sticker was premium except plain Latin "BAR").
+# A custom_emoji entity must sit on an EMOJI, not a Latin letter:
+# Telegram drops/rejects entities on plain B/A/R, so the premium
+# letters never rendered. The panel therefore shows emoji
+# fallbacks and premium.py attaches bar_b/bar_a/bar_r to them;
+# if premium is stripped the fallback still reads B-A-R. Stored
+# symbols_text and game logic keep the literal "BAR".
+BAR_DISPLAY = "🅱️🅰️®️"
+
+
+def display_symbols_text(symbols_text: str) -> str:
+    """Panel display of stored symbols_text (token-wise, so words
+    or names merely containing BAR are untouched)."""
+    return " ".join(
+        BAR_DISPLAY if tok == "BAR" else tok
+        for tok in (symbols_text or "").split(" "))
 # Display strength, highest first (for README / tie discussion only).
 SYMBOL_RANK = {"7️⃣": 4, "BAR": 3, "🍋": 2, "🍇": 1}
 
@@ -83,7 +100,9 @@ def boxes(rounds: list) -> str:
         return ""
     first = rounds[0]
     if isinstance(first, dict):
-        return first.get("symbols_text") or " ".join(first.get("symbols", []))
+        return display_symbols_text(
+            first.get("symbols_text")
+            or " ".join(first.get("symbols", [])))
     return ""
 
 
@@ -92,7 +111,8 @@ def score_line(rounds: list) -> str:
         return "امتیاز: ..."
     first = rounds[0]
     if isinstance(first, dict):
-        return f"امتیاز: {first['score']} | {first.get('symbols_text', '')}"
+        return (f"امتیاز: {first['score']} | "
+                f"{display_symbols_text(first.get('symbols_text', ''))}")
     return f"امتیاز: {first}"
 
 

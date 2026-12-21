@@ -61,7 +61,7 @@ class ResultPanel(unittest.TestCase):
         self.assertIn("مبلغ دریافتی: 18,000,000 میوپوینت", txt)
         self.assertIn("حق واسطه: 2,000,000 میوپوینت", txt)
         self.assertIn("1️⃣ بازیکن: MOBI", txt)
-        self.assertIn("امتیاز: 9 | BAR 🍋 BAR", txt)
+        self.assertIn("امتیاز: 9 | 🅱️🅰️®️ 🍋 🅱️🅰️®️", txt)
         self.assertIn("2️⃣ بازیکن: Roham", txt)
         self.assertIn("امتیاز: 54 | 7️⃣ 🍇 🍇", txt)
         self.assertIn("👑 میوخلی که برنده شد: Roham", txt)

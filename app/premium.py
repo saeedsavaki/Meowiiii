@@ -304,6 +304,12 @@ MAX_CUSTOM_EMOJI_ENTITIES = 50
 SLOT_CONCEPTS = frozenset(
     {"grape", "lemon", "seven", "bar_b", "bar_a", "bar_r"})
 
+# Emoji fallbacks for the BAR letters, in order (wheel.BAR_DISPLAY
+# renders exactly this sequence; keep the two in sync).
+_BAR_PARTS: tuple[tuple[str, str], ...] = (
+    ("🅱️", "bar_b"), ("🅰️", "bar_a"), ("®️", "bar_r"))
+_BAR_FALLBACK = "".join(fb for fb, _c in _BAR_PARTS)
+
 # Saeed 2026-12-17: the change-account guide's bottom command list
 # is numbered 1/2/3 with the MeowieeeQ keycap sticker he sent,
 # while the guide's own steps above it (and every other panel)
@@ -348,21 +354,26 @@ def premium_entities(text: str) -> list[MessageEntity]:
         utf16_offsets[idx + 1] = utf16_offsets[idx] + _utf16_len(ch)
     while i < len(text):
         # BAR slot symbol: Saeed's premium B/A/R letters attach to
-        # the three letters of the literal "BAR" (word-bounded, so
-        # usernames/other words containing BAR stay untouched).
-        if (text.startswith("BAR", i)
-                and (i == 0 or not text[i - 1].isalnum())
-                and (i + 3 >= len(text) or not text[i + 3].isalnum())):
-            for j, concept in enumerate(("bar_b", "bar_a", "bar_r")):
+        # the EMOJI fallbacks wheel.BAR_DISPLAY renders (🅱️🅰️®️),
+        # never to Latin letters — a custom_emoji entity must sit
+        # on an emoji; on plain B/A/R Telegram dropped it and BAR
+        # stayed plain while every other sticker was premium
+        # (Saeed 2026-12-22 01:14 screenshot). The exact sequence
+        # is matched, so names/words containing BAR or a stray ®
+        # are untouched.
+        if text.startswith(_BAR_FALLBACK, i):
+            pos = i
+            for fallback, concept in _BAR_PARTS:
                 emoji_id = premium_emoji_id(concept)
                 if emoji_id is not None:
                     tagged.append((concept, MessageEntity(
                         type="custom_emoji",
-                        offset=utf16_offsets[i + j],
-                        length=1,
+                        offset=utf16_offsets[pos],
+                        length=_utf16_len(fallback),
                         custom_emoji_id=emoji_id,
                     )))
-            i += 3
+                pos += len(fallback)
+            i = pos
             continue
         # Scoped overrides instead of the generic mapping:
         # change-account guide MeowieeeQ keycaps (_GUIDE_KEYCAPS)

@@ -3368,74 +3368,137 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     await query.answer()
 
 
+def _entity_kind(ent) -> str:
+    return str(getattr(ent.type, "value", ent.type))
+
+
+def _keyboard_without_icons(keyboard):
+    """Same keyboard with button premium icons removed (style and
+    copy_text kept). Used only as a degradation step: a bad
+    icon_custom_emoji_id must not strip the panel TEXT stickers."""
+    if keyboard is None:
+        return None, False
+    rows, changed = [], False
+    for row in keyboard.inline_keyboard:
+        new_row = []
+        for btn in row:
+            if getattr(btn, "icon_custom_emoji_id", None):
+                changed = True
+                data = btn.to_dict()
+                data.pop("icon_custom_emoji_id", None)
+                if isinstance(data.get("copy_text"), dict):
+                    data["copy_text"] = CopyTextButton(
+                        text=data["copy_text"].get("text", ""))
+                new_row.append(InlineKeyboardButton(**data))
+            else:
+                new_row.append(btn)
+        rows.append(new_row)
+    return (InlineKeyboardMarkup(rows) if changed else keyboard), changed
+
+
+def _log_stripped_custom_emoji(result, sent_entities, chat_id,
+                               message_id, where: str) -> None:
+    """Telegram silently replaces custom emoji with the plain
+    fallback when the bot owner has no active Premium (Bot API:
+    owner Premium or Fragment username required) — no error is
+    raised, so the ONLY signal is the returned message carrying
+    fewer custom_emoji entities than were sent. Log it loudly
+    with both counts (Saeed 2026-12-22: «هیچ استیکری از میز
+    پریمیوم نیست» with no error anywhere)."""
+    sent = sum(1 for e in sent_entities
+               if _entity_kind(e) == "custom_emoji")
+    if not sent or result is None or isinstance(result, bool):
+        return
+    returned_ents = getattr(result, "entities", None)
+    if returned_ents is None:
+        return
+    returned = sum(1 for e in returned_ents
+                   if _entity_kind(e) == "custom_emoji")
+    if returned < sent:
+        log.warning(
+            "telegram stripped custom emoji (%s) chat=%s "
+            "message=%s sent=%d returned=%d — bot owner Premium "
+            "inactive or custom_emoji_id not usable by this bot",
+            where, chat_id, message_id, sent, returned)
+
+
 async def _edit_panel(context: ContextTypes.DEFAULT_TYPE, chat_id: int,
                       message_id: int, text: str,
                       keyboard: InlineKeyboardMarkup | None = None) -> bool:
     """Edit a panel message in place. Returns False only when the
     edit really failed (panel deleted / too old) so the caller can
     fall back to a fresh message; «message is not modified» counts
-    as success — the panel already shows exactly this."""
-    try:
-        await context.bot.edit_message_text(
-            chat_id=chat_id, message_id=message_id,
-            text=text, reply_markup=keyboard, entities=_ents(text),
-        )
-        return True
-    except Exception as exc:
-        err = str(exc).lower()
-        if "not modified" in err:
-            return True
-        # Never swallow a panel-edit failure silently (Saeed
-        # 2026-12-20: slot scores looked unrecorded because the
-        # panel never updated and nothing was logged). But the
-        # plain retry added then stripped EVERY premium sticker
-        # on ANY error (Saeed 2026-12-22: «استیکر های اسلات
-        # پریمیوم بودن ولی ساده شدن»), so it is now the last
-        # resort, only for entity errors:
-        # - panel gone/uneditable: return False so the caller
-        #   sends a fresh PREMIUM message instead of a plain edit;
-        # - entity error: plain retry, a bad custom-emoji id must
-        #   not hide a recorded score;
-        # - anything else (flood/transient): retry once WITH
-        #   entities first.
-        log.warning("panel edit failed chat=%s message=%s: %s",
-                    chat_id, message_id, exc)
-        if ("not found" in err or "can't be edited" in err
-                or "message to edit not found" in err):
-            return False
-        entity_err = ("entity" in err or "custom emoji" in err
-                      or "can't parse" in err)
-        if not entity_err:
-            try:
-                await context.bot.edit_message_text(
-                    chat_id=chat_id, message_id=message_id,
-                    text=text, reply_markup=keyboard,
-                    entities=_ents(text))
-                return True
-            except Exception as exc2:
-                err2 = str(exc2).lower()
-                if "not modified" in err2:
-                    return True
-                log.warning("panel edit retry (premium) failed "
-                            "chat=%s message=%s: %s",
-                            chat_id, message_id, exc2)
-                if not ("entity" in err2 or "custom emoji" in err2
-                        or "can't parse" in err2):
-                    return False
-        log.warning("panel edit plain retry (entity error) chat=%s "
-                    "message=%s", chat_id, message_id)
-        try:
-            await context.bot.edit_message_text(
-                chat_id=chat_id, message_id=message_id,
-                text=str(text), reply_markup=keyboard, entities=[])
-            return True
-        except Exception as exc3:
-            if "not modified" in str(exc3).lower():
-                return True
-            log.warning("panel edit retry (plain) failed chat=%s "
-                        "message=%s: %s", chat_id, message_id, exc3)
-            return False
+    as success — the panel already shows exactly this.
 
+    Degradation is stepwise and premium-preserving (Saeed
+    2026-12-22 «ریدی توش که هیچ استیکری از میز پریمیوم نیست»):
+    the previous fix still jumped straight to a plain
+    entities=[] retry on any entity-ish error, so ONE bad
+    button icon / mention / custom-emoji id stripped EVERY
+    sticker on the table panel. Now each step drops only the
+    suspect layer, and every failure logs the full Telegram
+    error plus entity counts:
+    1. all entities + keyboard as built;
+    2. same entities, button icons removed;
+    3. premium entities only (mentions/code dropped);
+    4. premium only + no button icons;
+    5. plain entities=[] + no icons — last resort only, so a
+       recorded score is never hidden."""
+    all_ents = _ents(text)
+    premium_ents = [e for e in all_ents
+                    if _entity_kind(e) == "custom_emoji"]
+    no_icon_kb, had_icons = _keyboard_without_icons(keyboard)
+    variants = [("full", all_ents, keyboard)]
+    if had_icons:
+        variants.append(("no-button-icons", all_ents, no_icon_kb))
+    if len(premium_ents) != len(all_ents):
+        variants.append(("premium-only", premium_ents, keyboard))
+        if had_icons:
+            variants.append(
+                ("premium-only-no-icons", premium_ents, no_icon_kb))
+    variants.append(("plain-last-resort", [], no_icon_kb))
+    counts = {}
+    for e in all_ents:
+        counts[_entity_kind(e)] = counts.get(_entity_kind(e), 0) + 1
+    retried_full = False
+    idx = 0
+    while idx < len(variants):
+        name, ents, kb = variants[idx]
+        idx += 1
+        try:
+            result = await context.bot.edit_message_text(
+                chat_id=chat_id, message_id=message_id,
+                text=text, reply_markup=kb, entities=ents)
+        except Exception as exc:
+            err = str(exc).lower().replace("\u2019", "'")
+            if "not modified" in err:
+                return True
+            log.warning(
+                "panel edit failed variant=%s chat=%s message=%s "
+                "entities=%s button_icons=%s error=%r",
+                name, chat_id, message_id, counts, had_icons, exc)
+            if ("message to edit not found" in err
+                    or "message can't be edited" in err
+                    or "chat not found" in err):
+                return False
+            # Transient/flood: retry the SAME full variant once
+            # before degrading anything.
+            if (name == "full" and not retried_full
+                    and "entity" not in err
+                    and "custom emoji" not in err
+                    and "button" not in err
+                    and "can't parse" not in err):
+                retried_full = True
+                idx -= 1
+            continue
+        if name != "full":
+            log.warning(
+                "panel edit recovered variant=%s chat=%s "
+                "message=%s", name, chat_id, message_id)
+        _log_stripped_custom_emoji(result, ents, chat_id,
+                                   message_id, f"edit:{name}")
+        return True
+    return False
 
 def _table_keyboard(table: dict) -> InlineKeyboardMarkup:
     """Join/cancel buttons. 2v2 joiners CHOOSE their team (2026-12-14):
@@ -3500,10 +3563,13 @@ async def _send_table(update: Update, context: ContextTypes.DEFAULT_TYPE, table:
         table["table_message_id"] = int(panel_id)
         await _announce_big_table(context, table)
         return
+    ents = _ents(text)
     msg = await context.bot.send_message(
         chat_id=table["chat_id"], text=text, reply_markup=keyboard,
-        entities=_ents(text),
+        entities=ents,
     )
+    _log_stripped_custom_emoji(msg, ents, table["chat_id"],
+                               msg.message_id, "send-table")
     await db.set_table_message(table["id"], msg.message_id)
     table["table_message_id"] = msg.message_id
     await _announce_big_table(context, table)
@@ -3840,11 +3906,15 @@ async def _announce_result(context: ContextTypes.DEFAULT_TYPE,
     fresh = await db.get_table(table["id"]) or table
     if await _refresh_table(context, fresh, extra_text=text):
         return
+    ents = _ents(text)
     try:
-        await context.bot.send_message(
-            chat_id=table["chat_id"], text=text, entities=_ents(text))
-    except Exception:
-        pass
+        msg = await context.bot.send_message(
+            chat_id=table["chat_id"], text=text, entities=ents)
+        _log_stripped_custom_emoji(msg, ents, table["chat_id"],
+                                   msg.message_id, "announce-result")
+    except Exception as exc:
+        log.warning("result fresh send failed chat=%s error=%r",
+                    table["chat_id"], exc)
 
 
 async def _finish_game(context: ContextTypes.DEFAULT_TYPE, table: dict,

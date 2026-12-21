@@ -39,7 +39,8 @@ from __future__ import annotations
 from . import db
 from . import rules
 from .config import fmt, settings
-from .wheel import ROUNDS_PER_PLAYER, decide_winner, score_line, spin_result
+from .wheel import (ROUNDS_PER_PLAYER, decide_winner,
+                    display_symbols_text, score_line, spin_result)
 
 
 class MentionText(str):
@@ -948,7 +949,8 @@ def result_text(table: dict, players: list[dict], names: dict[int, str],
         rounds = p.get("rounds") or []
         symbols = ""
         if rounds and isinstance(rounds[0], dict):
-            symbols = rounds[0].get("symbols_text") or ""
+            symbols = display_symbols_text(
+                rounds[0].get("symbols_text") or "")
         score = f"🐱 امتیاز: {p['total_score']}"
         lines.append(f"{score} | {symbols}" if symbols else score)
     if winner_ids:

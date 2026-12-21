@@ -31,10 +31,11 @@ class SlotNeverSilent(unittest.TestCase):
     def test_panel_edit_failure_logged_and_retried_plain(self):
         edit = HANDLERS.split("async def _edit_panel")[1].split(
             "def _table_keyboard")[0]
-        self.assertIn("panel edit failed", edit)
-        self.assertIn("panel edit retry (plain) failed", edit)
-        # retry sends the text with no entities at all
-        self.assertIn("text=str(text)", edit)
+        self.assertIn("panel edit failed variant=", edit)
+        # stepwise degradation, plain only as the last resort
+        self.assertIn("plain-last-resort", edit)
+        self.assertIn("no-button-icons", edit)
+        self.assertIn("premium-only", edit)
 
     def test_recorded_score_announced_if_panel_edit_fails(self):
         dice = HANDLERS.split("async def on_slot_dice")[1].split(
