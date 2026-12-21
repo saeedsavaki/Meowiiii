@@ -299,6 +299,11 @@ def code_entities(text: str, needles: tuple[str, ...]) -> list[MessageEntity]:
 # tail of the last divider and every per-game sticker was plain).
 MAX_CUSTOM_EMOJI_ENTITIES = 50
 
+# Slot-result symbols (🍇 🍋 7️⃣ BAR): the score itself, so they
+# outrank every decorative sticker when the 50-entity cap bites.
+SLOT_CONCEPTS = frozenset(
+    {"grape", "lemon", "seven", "bar_b", "bar_a", "bar_r"})
+
 # Saeed 2026-12-17: the change-account guide's bottom command list
 # is numbered 1/2/3 with the MeowieeeQ keycap sticker he sent,
 # while the guide's own steps above it (and every other panel)
@@ -399,8 +404,16 @@ def premium_entities(text: str) -> list[MessageEntity]:
             i += 1
     if len(tagged) <= MAX_CUSTOM_EMOJI_ENTITIES:
         return [ent for _concept, ent in tagged]
-    stickers = [ent for concept, ent in tagged if concept != "line"]
+    # Priority under the cap (Saeed 2026-12-22: «استیکر های اسلات
+    # پریمیوم بودن ولی ساده شدن»): slot-result symbols sit at the
+    # END of a panel, so keeping the first 50 in text order dropped
+    # exactly them. Slot symbols first, then other stickers, then
+    # the decorative ➖ divider segments fill what is left.
+    slot = [ent for concept, ent in tagged if concept in SLOT_CONCEPTS]
+    stickers = [ent for concept, ent in tagged
+                if concept not in SLOT_CONCEPTS and concept != "line"]
     lines = [ent for concept, ent in tagged if concept == "line"]
-    kept = stickers[:MAX_CUSTOM_EMOJI_ENTITIES]
-    kept += lines[:MAX_CUSTOM_EMOJI_ENTITIES - len(kept)]
+    kept: list[MessageEntity] = []
+    for tier in (slot, stickers, lines):
+        kept += tier[:MAX_CUSTOM_EMOJI_ENTITIES - len(kept)]
     return sorted(kept, key=lambda ent: ent.offset)

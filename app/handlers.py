@@ -104,6 +104,11 @@ from .wheel import ROUNDS_PER_PLAYER
 
 log = logging.getLogger("meowie-bot-casino")
 
+# Telegram's per-message entity ceiling; _ents caps the combined
+# premium+mention+code list below it so an edit is never rejected
+# for entity count alone.
+MAX_ENTITIES = 100
+
 FA_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 
 
@@ -343,9 +348,29 @@ def _ents(text: str, code: tuple[str, ...] = (), mentions=None) -> list:
     apply — see app/premium.py). Passed to every reply/send/edit of
     a main screen so its 🎰/🔥/👑/💰/⚔️ show as the premium emoji
     Saeed picked, with the unicode emoji as the fallback. ``code``
-    substrings additionally get tap-to-copy code entities."""
-    return (premium_entities(text) + code_entities(text, code)
-            + mention_entities(text, mentions))
+    substrings additionally get tap-to-copy code entities.
+
+    The combined list is capped and de-overlapped (Saeed
+    2026-12-22: slot stickers turned plain): Telegram rejects an
+    edit whose entities overlap wrongly or exceed its entity
+    limit, and the old plain-retry then stripped EVERY premium
+    sticker from the panel. A premium entity inside a mention /
+    code span (e.g. an emoji in a player name) is dropped — the
+    mention wins; slot symbols in score lines never overlap a
+    name, so they are unaffected. Total cap keeps premium first
+    (already ≤50, slot symbols prioritised in premium.py), then
+    mentions, then code."""
+    mentions_ents = mention_entities(text, mentions)
+    code_ents = code_entities(text, code)
+    spans = [(e.offset, e.offset + e.length)
+             for e in mentions_ents + code_ents]
+    premium = [
+        e for e in premium_entities(text)
+        if not any(e.offset < end and start < e.offset + e.length
+                   for start, end in spans)
+    ]
+    kept = (premium + mentions_ents + code_ents)[:MAX_ENTITIES]
+    return sorted(kept, key=lambda e: e.offset)
 
 
 async def _edit_reply_panel(update, context, panel_message_id, text,
@@ -3357,25 +3382,58 @@ async def _edit_panel(context: ContextTypes.DEFAULT_TYPE, chat_id: int,
         )
         return True
     except Exception as exc:
-        if "not modified" in str(exc).lower():
+        err = str(exc).lower()
+        if "not modified" in err:
             return True
         # Never swallow a panel-edit failure silently (Saeed
         # 2026-12-20: slot scores looked unrecorded because the
-        # panel never updated and nothing was logged). Log it and
-        # retry once WITHOUT premium/mention entities — a bad
-        # custom-emoji id must not hide a recorded score.
+        # panel never updated and nothing was logged). But the
+        # plain retry added then stripped EVERY premium sticker
+        # on ANY error (Saeed 2026-12-22: «استیکر های اسلات
+        # پریمیوم بودن ولی ساده شدن»), so it is now the last
+        # resort, only for entity errors:
+        # - panel gone/uneditable: return False so the caller
+        #   sends a fresh PREMIUM message instead of a plain edit;
+        # - entity error: plain retry, a bad custom-emoji id must
+        #   not hide a recorded score;
+        # - anything else (flood/transient): retry once WITH
+        #   entities first.
         log.warning("panel edit failed chat=%s message=%s: %s",
                     chat_id, message_id, exc)
+        if ("not found" in err or "can't be edited" in err
+                or "message to edit not found" in err):
+            return False
+        entity_err = ("entity" in err or "custom emoji" in err
+                      or "can't parse" in err)
+        if not entity_err:
+            try:
+                await context.bot.edit_message_text(
+                    chat_id=chat_id, message_id=message_id,
+                    text=text, reply_markup=keyboard,
+                    entities=_ents(text))
+                return True
+            except Exception as exc2:
+                err2 = str(exc2).lower()
+                if "not modified" in err2:
+                    return True
+                log.warning("panel edit retry (premium) failed "
+                            "chat=%s message=%s: %s",
+                            chat_id, message_id, exc2)
+                if not ("entity" in err2 or "custom emoji" in err2
+                        or "can't parse" in err2):
+                    return False
+        log.warning("panel edit plain retry (entity error) chat=%s "
+                    "message=%s", chat_id, message_id)
         try:
             await context.bot.edit_message_text(
                 chat_id=chat_id, message_id=message_id,
                 text=str(text), reply_markup=keyboard, entities=[])
             return True
-        except Exception as exc2:
-            if "not modified" in str(exc2).lower():
+        except Exception as exc3:
+            if "not modified" in str(exc3).lower():
                 return True
             log.warning("panel edit retry (plain) failed chat=%s "
-                        "message=%s: %s", chat_id, message_id, exc2)
+                        "message=%s: %s", chat_id, message_id, exc3)
             return False
 
 
