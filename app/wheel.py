@@ -48,37 +48,43 @@ SYMBOLS = ["BAR", "🍇", "🍋", "7️⃣"]
 # A custom_emoji entity must sit on an EMOJI, not a Latin letter:
 # Telegram drops/rejects entities on plain B/A/R, so the premium
 # letters never rendered. The panel therefore shows emoji
-# fallbacks and premium.py attaches bar_b/bar_a/bar_r to them;
-# if premium is stripped the fallback still reads B-A-R. Stored
-# symbols_text and game logic keep the literal "BAR".
-BAR_DISPLAY = "🅱️🅰️®️"
-
-# The panel text around the symbols is Persian (RTL). Emoji are
-# bidi-neutral, so in an RTL paragraph Telegram rendered the reel
-# sequence right-to-left: score 12 (reels 7 🍋 BAR) showed as
-# BAR 🍋 7 and the BAR letters themselves as RAB (Saeed
-# 2026-12-22 01:25 screenshot). Wrapping the whole sequence in an
-# LTR isolate (U+2066 LEFT-TO-RIGHT ISOLATE .. U+2069 POP
-# DIRECTIONAL ISOLATE) makes it read exactly like the slot reels,
-# left to right, BAR as B-A-R, without touching the Persian text
-# or player names around it. The control chars are 1 UTF-16 unit
-# each; premium.py computes entity offsets over the full text, so
-# premium stickers stay on their emoji.
-LTR_ISOLATE = "\u2066"
-POP_ISOLATE = "\u2069"
+# fallbacks and premium.py attaches bar_b/bar_a/bar_r to them.
+# Stored symbols_text and game logic keep the literal "BAR".
+#
+# The fallbacks are written in REVERSED logical order
+# (®️🅰️🅱️) on purpose — see display_symbols_text below.
+BAR_DISPLAY = "®️🅰️🅱️"
 
 
 def display_symbols_text(symbols_text: str) -> str:
-    """Panel display of stored symbols_text (token-wise, so words
-    or names merely containing BAR are untouched), wrapped in an
-    LTR isolate so the reels read left-to-right inside the RTL
-    Persian panel."""
-    shown = " ".join(
-        BAR_DISPLAY if tok == "BAR" else tok
-        for tok in (symbols_text or "").split(" "))
-    if not shown.strip():
-        return shown
-    return f"{LTR_ISOLATE}{shown}{POP_ISOLATE}"
+    """Panel display of stored symbols_text, token-wise (words or
+    names merely containing BAR are untouched).
+
+    The logical order of the sequence is REVERSED on purpose.
+    The panel text around the symbols is Persian (RTL) and emoji
+    are bidi-neutral, so Telegram lays the sequence out
+    right-to-left: score 12 (reels 7 🍋 BAR) showed BAR 🍋 7 and
+    the BAR letters themselves as RAB (Saeed 2026-12-22 01:25
+    screenshot). Wrapping the sequence in an LTR isolate
+    (U+2066..U+2069, commit 8bece64) had NO effect on Saeed's
+    Android Telegram client in his live test at 01:29 the same
+    night — symbols still reversed, BAR still RAB — so control
+    characters cannot be relied on here. Instead the tokens are
+    written in reverse logical order (and BAR's letters too, via
+    BAR_DISPLAY), so the RTL rendering flips them back and the
+    visual result reads exactly like the slot reels, left to
+    right, BAR as B-A-R. premium.py matches the reversed BAR
+    sequence and attaches each premium letter to its own emoji
+    fallback, so entity offsets stay exact."""
+    raw = [tok for tok in (symbols_text or "").split(" ") if tok]
+    tokens = [BAR_DISPLAY if tok == "BAR" else tok for tok in raw]
+    # Only slot reels are reversed; other games' symbols_text
+    # (coin "🪙 شیر", dice "🎲 5") keeps its logical order.
+    if raw and all(tok in SYMBOLS for tok in raw):
+        tokens.reverse()
+    return " ".join(tokens)
+
+
 # Display strength, highest first (for README / tie discussion only).
 SYMBOL_RANK = {"7️⃣": 4, "BAR": 3, "🍋": 2, "🍇": 1}
 

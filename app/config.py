@@ -346,7 +346,7 @@ class Settings:
     emoji_seven: str = os.getenv("EMOJI_SEVEN", "5884468176091094657")
     # Saeed then sent premium B/A/R letters for the BAR slot symbol
     # (fallbacks 🅱️🅰️🩸 in his message). premium.py attaches them
-    # to the emoji fallbacks wheel.BAR_DISPLAY renders (🅱️🅰️®️) —
+    # to the emoji fallbacks wheel.BAR_DISPLAY renders reversed (®️🅰️🅱️) —
     # attaching to Latin B/A/R never rendered (2026-12-22).
     emoji_bar_b: str = os.getenv("EMOJI_BAR_B", "5294446571356697709")
     emoji_bar_a: str = os.getenv("EMOJI_BAR_A", "5293991227513914037")

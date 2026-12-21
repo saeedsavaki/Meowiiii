@@ -32,7 +32,7 @@ def _slot_offsets(text):
 
 class SlotPriorityUnderCap(unittest.TestCase):
     def test_long_panel_slot_symbols_at_end_survive(self):
-        text = "🔥 " * 60 + "امتیاز: 57 | 🍋 7️⃣ 🅱️🅰️®️ 🍇"
+        text = "🔥 " * 60 + "امتیاز: 57 | 🍋 7️⃣ ®️🅰️🅱️ 🍇"
         ents = premium_entities(text)
         self.assertEqual(len(ents), MAX_CUSTOM_EMOJI_ENTITIES)
         self.assertEqual(
@@ -41,7 +41,7 @@ class SlotPriorityUnderCap(unittest.TestCase):
 
     def test_result_panel_slot_symbols_premium(self):
         text = ("قمار ( گردونه شانس ) با موفقیت به اتمام رسید🎰\n"
-                "🐱 امتیاز: 57 | 🍋 7️⃣ 🅱️🅰️®️\n"
+                "🐱 امتیاز: 57 | 🍋 7️⃣ ®️🅰️🅱️\n"
                 "🐱 امتیاز: 22 | 🍇🍇🍇")
         self.assertEqual(
             sorted(_slot_offsets(text)),

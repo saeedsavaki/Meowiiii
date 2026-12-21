@@ -61,13 +61,14 @@ class ResultPanel(unittest.TestCase):
         self.assertIn("مبلغ دریافتی: 18,000,000 میوپوینت", txt)
         self.assertIn("حق واسطه: 2,000,000 میوپوینت", txt)
         self.assertIn("1️⃣ بازیکن: MOBI", txt)
-        # Reel sequence inside an LTR isolate (U+2066..U+2069) so
-        # it reads left-to-right in the RTL panel (Saeed
-        # 2026-12-22: BAR rendered RAB, reels reversed).
+        # Reel sequence in reversed logical order (BAR letters
+        # ®️🅰️🅱️) so the RTL panel renders it left-to-right
+        # like the reels; an LTR isolate did nothing on Saeed's
+        # Android Telegram (live test 2026-12-22 01:29).
         self.assertIn(
-            "امتیاز: 9 | \u2066🅱️🅰️®️ 🍋 🅱️🅰️®️\u2069", txt)
+            "امتیاز: 9 | ®️🅰️🅱️ 🍋 ®️🅰️🅱️", txt)
         self.assertIn("2️⃣ بازیکن: Roham", txt)
-        self.assertIn("امتیاز: 54 | \u20667️⃣ 🍇 🍇\u2069", txt)
+        self.assertIn("امتیاز: 54 | 🍇 🍇 7️⃣", txt)
         self.assertIn("👑 میوخلی که برنده شد: Roham", txt)
         self.assertIn("پیشی نوب بازنده؛ MOBI", txt)
 

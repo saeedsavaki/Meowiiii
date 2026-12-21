@@ -304,10 +304,14 @@ MAX_CUSTOM_EMOJI_ENTITIES = 50
 SLOT_CONCEPTS = frozenset(
     {"grape", "lemon", "seven", "bar_b", "bar_a", "bar_r"})
 
-# Emoji fallbacks for the BAR letters, in order (wheel.BAR_DISPLAY
-# renders exactly this sequence; keep the two in sync).
+# Emoji fallbacks for the BAR letters in LOGICAL (reversed)
+# order: wheel.BAR_DISPLAY renders ®️🅰️🅱️ so the RTL Persian
+# panel flips it back to a visual B-A-R (an LTR isolate had no
+# effect on Saeed's Android Telegram, live test 2026-12-22
+# 01:29). Each letter keeps its own premium id; keep in sync
+# with wheel.BAR_DISPLAY.
 _BAR_PARTS: tuple[tuple[str, str], ...] = (
-    ("🅱️", "bar_b"), ("🅰️", "bar_a"), ("®️", "bar_r"))
+    ("®️", "bar_r"), ("🅰️", "bar_a"), ("🅱️", "bar_b"))
 _BAR_FALLBACK = "".join(fb for fb, _c in _BAR_PARTS)
 
 # Saeed 2026-12-17: the change-account guide's bottom command list
@@ -354,7 +358,8 @@ def premium_entities(text: str) -> list[MessageEntity]:
         utf16_offsets[idx + 1] = utf16_offsets[idx] + _utf16_len(ch)
     while i < len(text):
         # BAR slot symbol: Saeed's premium B/A/R letters attach to
-        # the EMOJI fallbacks wheel.BAR_DISPLAY renders (🅱️🅰️®️),
+        # the EMOJI fallbacks wheel.BAR_DISPLAY renders in
+        # reversed logical order (®️🅰️🅱️, visual B-A-R in RTL),
         # never to Latin letters — a custom_emoji entity must sit
         # on an emoji; on plain B/A/R Telegram dropped it and BAR
         # stayed plain while every other sticker was premium

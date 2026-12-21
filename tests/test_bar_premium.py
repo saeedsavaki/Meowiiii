@@ -4,7 +4,8 @@ screenshot: every table sticker premium except plain Latin BAR).
 Cause: premium.py attached custom_emoji entities to the Latin
 letters B/A/R; a custom_emoji entity must sit on an emoji, so
 Telegram dropped it. Display now renders emoji fallbacks
-(🅱️🅰️®️) and the premium letters attach to those. Stored
+(®️🅰️🅱️ logical, visual B-A-R in the RTL panel) and
+the premium letters attach to those. Stored
 symbols_text and game logic keep the literal "BAR".
 """
 import unittest
@@ -12,8 +13,8 @@ import unittest
 from app import services
 from app.config import premium_emoji_id
 from app.premium import premium_entities
-from app.wheel import (BAR_DISPLAY, LTR_ISOLATE, POP_ISOLATE,
-                       display_symbols_text, score_line)
+from app.wheel import (BAR_DISPLAY, display_symbols_text,
+                       score_line)
 
 BAR_IDS = {premium_emoji_id(c) for c in ("bar_b", "bar_a", "bar_r")}
 
@@ -46,7 +47,7 @@ class BarPremium(unittest.TestCase):
         self.assertEqual(len(bar), 12)  # 4 BAR x 3 letters
         self.assertEqual(
             _frags(text, sorted(bar, key=lambda e: e.offset)),
-            ["🅱️", "🅰️", "®️"] * 4)
+            ["®️", "🅰️", "🅱️"] * 4)
         spans = sorted((e.offset, e.offset + e.length)
                        for e in ents)
         for (s1, e1), (s2, _e2) in zip(spans, spans[1:]):
@@ -58,9 +59,11 @@ class BarPremium(unittest.TestCase):
         self.assertIn(BAR_DISPLAY, line)
         self.assertNotIn("BAR", line)
         self.assertEqual(rounds[0]["symbols_text"], "🍋 🍇 BAR")
+        # Non-slot tokens keep logical order; only exact BAR
+        # tokens become the reversed-letter display form.
         self.assertEqual(
             display_symbols_text("BARBARA BAR"),
-            f"{LTR_ISOLATE}BARBARA {BAR_DISPLAY}{POP_ISOLATE}")
+            f"BARBARA {BAR_DISPLAY}")
 
     def test_latin_bar_and_names_untouched(self):
         text = "BARBARA و BAR و ® تنها"

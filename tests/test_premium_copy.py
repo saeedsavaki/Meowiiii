@@ -90,12 +90,14 @@ class PremiumEntities(unittest.TestCase):
         # Saeed then sent premium B/A/R letters for BAR; they
         # attach to the emoji fallbacks, never Latin letters
         # (2026-12-22: Latin BAR stayed plain in the screenshot).
+        # Logical order is reversed (®️🅰️🅱️) so the RTL panel
+        # renders B-A-R; each letter keeps its own premium id.
         ents = premium_entities(
-            "امتیاز: 1 | 🅱️🅰️®️ 🅱️🅰️®️ 🅱️🅰️®️")
+            "امتیاز: 1 | ®️🅰️🅱️ ®️🅰️🅱️ ®️🅰️🅱️")
         self.assertEqual(premium_entities("امتیاز: 1 | BAR"), [])
         self.assertEqual([e.custom_emoji_id for e in ents],
-                         ["5294446571356697709", "5293991227513914037",
-                          "5328162635860948105"] * 3)
+                         ["5328162635860948105", "5293991227513914037",
+                          "5294446571356697709"] * 3)
         self.assertEqual(premium_entities("BARCODE"), [])
         # Saeed 2026-12-15 ~21:06 sent premium ➖➖➖ «این برای خط»:
         # the ━━━ divider is now a row of premium ➖ in every panel.
