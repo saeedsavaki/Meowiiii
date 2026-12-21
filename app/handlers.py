@@ -129,22 +129,33 @@ def _parse_amount(text: str) -> int | None:
 
 
 def _parse_coin_amount(raw: str) -> int | None:
-    """Money amount with optional shorthand (Saeed, 2026-12-12):
+    """Money amount with optional shorthand (Saeed, 2026-12-12;
+    میلیارد/b added 2026-12-22 «دستور 1b، 100b کلا کار کنه»):
+    «1b»/«1B»/«1ب»/«1میلیارد» -> 1,000,000,000; «100b» ->
+    100,000,000,000; «1.5b» -> 1,500,000,000;
     «10m»/«10م» -> 10,000,000; «1.5م» -> 1,500,000;
     «5000k»/«5000هزار» -> 5,000,000; «10000000» -> itself.
     Persian/Arabic digits and thousands separators are normalised
-    first; «۱۰م» works too. Returns None when the text is not a
-    whole positive amount (e.g. «1.2345k» = 1,234.5). Used for
-    every player-typed amount: قمار entry, setup-panel reply,
-    mini-games, transfer and withdrawal."""
-    t = _norm_digits(raw).replace(" ", "").lower()
+    first; «۱۰م» and «۱b» work too. Returns None when the text is
+    not a whole positive amount (e.g. «1.2345k» = 1,234.5) or is
+    over the 10**18 cap. Used for EVERY player/admin-typed amount:
+    قمار entry, setup-panel reply, mini-games, private table,
+    transfer, withdrawal, deposit claim/intent, balance adjust
+    and the admin withdrawal-fee form. IDs never come here —
+    _parse_amount stays plain-integer-only for those."""
+    t = (_norm_digits(raw).replace(" ", "").lower()
+         .replace("ي", "ی").replace("ك", "ک"))
     mult = 1
-    if t.endswith(("میلیون", "م", "m")):
-        mult = 1_000_000
-        t = t[: -len("میلیون")] if t.endswith("میلیون") else t[:-1]
-    elif t.endswith(("هزار", "k")):
-        mult = 1_000
-        t = t[: -len("هزار")] if t.endswith("هزار") else t[:-1]
+    for suffix, factor in (("میلیارد", 1_000_000_000),
+                           ("میلیون", 1_000_000),
+                           ("هزار", 1_000),
+                           ("b", 1_000_000_000), ("ب", 1_000_000_000),
+                           ("m", 1_000_000), ("م", 1_000_000),
+                           ("k", 1_000)):
+        if t.endswith(suffix):
+            mult = factor
+            t = t[: -len(suffix)]
+            break
     if not re.fullmatch(r"\d+(?:\.\d+)?", t):
         return None
     try:
@@ -420,11 +431,12 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "«میو کازینو» فقط اسم باته، دستور نیست.\n\n"
         "تو گروه بنویس:\n"
         "🔹 `قمار` یا `کازینو` — باز کردن پنل کازینو و همه بازی‌ها\n"
-        "🔹 `قمار 5000000` یا `قمار 10م` یا `قمار 10m` — میز دوئل با مبلغ شرط\n"
+        "🔹 `قمار 5000000` یا `قمار 10م` یا `قمار 1b` — میز دوئل با مبلغ شرط\n"
+        "🔹 مبلغ کوتاه: 10m یعنی ۱۰ میلیون، 1b یعنی ۱ میلیارد\n"
         "🔹 `قمار همه` — میز دوئل با کل حسابت\n"
         "🔹 حداقل مبلغ شرط: ۵٬۰۰۰٬۰۰۰ میوپوینت\n"
         "🔹 `موجودی` — دیدن میو پوینت‌هات\n"
-        "🔹 `انتقال میو پوینت 10م` — انتقال به یه بازیکن دیگه "
+        "🔹 `انتقال میو پوینت 10م` یا `انتقال میو پوینت 1b` — انتقال به یه بازیکن دیگه "
         "(روی پیامش ریپلای بزن؛ حداقل ۱ سکه، کارمزد ۱۰٪ از فرستنده)\n"
         "🔹 `لیدربرد` — لیدربرد کازینو\n"
         "🔹 `پروفایل` — آمار شخصی‌ت\n"
@@ -758,11 +770,12 @@ async def _show_fee_settings(query) -> None:
 async def _admin_fee_reply(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
     """Reply to the withdrawal-fee prompt with the value.
 
-    Accepted: a fixed amount in میو پوینت (e.g. "50000") or a
-    percent (e.g. "1%") — stored as the raw string, nothing is
-    computed from it until Saeed confirms the real values from
-    member screenshots. Replying «حذف» clears the value back to
-    «تعیین نشده». Returns True if handled."""
+    Accepted: a fixed amount in میو پوینت (e.g. "50000", shorthand
+    "250k"/"10m"/"1b" via _parse_coin_amount, Saeed 2026-12-22)
+    or a percent (e.g. "1%") — stored normalised. (The fee itself
+    is fixed at 250,000 in rules.withdraw_fee_amount; this form
+    only records the value.) Replying «حذف» clears it.
+    Returns True if handled."""
     msg = update.message
     if msg is None or msg.reply_to_message is None or not msg.text:
         return False
@@ -790,12 +803,15 @@ async def _admin_fee_reply(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             "💸 کارمزد برداشت ثابته: 250,000 میوپوینت",
             _back_keyboard("admin:fees"))
         return True
-    if not re.fullmatch(r"\d+%?", text):
+    pct = re.fullmatch(r"(\d+)%", _norm_digits(text).replace(" ", ""))
+    amount = None if pct else _parse_coin_amount(text)
+    if pct is None and amount is None:
         await _edit_reply_panel(update, context, state.get("panel_message_id"),
-            "❌ مقدار باید مبلغ ثابت باشه (مثلاً 50000) یا درصد (مثلاً 1%).\n"
+            "❌ مقدار باید مبلغ ثابت باشه (مثلاً 50000 یا 250k یا 1b) "
+            "یا درصد (مثلاً 1%).\n"
             "برای پاک کردن، «حذف» بفرست.", _back_keyboard("admin:fees"))
         return True
-    await db.set_withdraw_fee(text)
+    await db.set_withdraw_fee(f"{pct.group(1)}%" if pct else str(amount))
     await _edit_reply_panel(update, context, state.get("panel_message_id"),
         "✅ کارمزد برداشت ثابته: 250,000 میوپوینت",
         _back_keyboard("admin:fees"))
@@ -1093,11 +1109,11 @@ async def _on_admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE,
         await query.answer()
         await query.edit_message_text(text="💸 تنظیم کارمزد برداشت\n\n"
                  "مقدار رو در جواب همین پیام بفرست — مبلغ ثابت\n"
-                 "(مثلاً 50000) یا درصد (مثلاً 1%).\n"
+                 "(مثلاً 50000 یا 250k یا 1b) یا درصد (مثلاً 1%).\n"
                  "برای پاک کردن، «حذف» بفرست.",
         reply_markup=_back_keyboard("admin:fees"), entities=_ents("💸 تنظیم کارمزد برداشت\n\n"
                  "مقدار رو در جواب همین پیام بفرست — مبلغ ثابت\n"
-                 "(مثلاً 50000) یا درصد (مثلاً 1%).\n"
+                 "(مثلاً 50000 یا 250k یا 1b) یا درصد (مثلاً 1%).\n"
                  "برای پاک کردن، «حذف» بفرست."))
         await rds.get_redis().set(
             f"admin_set_fee:{chat_id}:{user_id}",
@@ -1522,6 +1538,8 @@ def _mini_game_text(game: str, coin_side: str | None = None) -> str:
     side_line = f"\nانتخاب تو: {coin_side}" if coin_side else ""
     return (f"{services.game_label(game)} 🪙\n➖➖➖➖➖➖➖➖➖➖\n"
             f"مبلغ شرط رو با دکمه‌ها انتخاب کن 👇{side_line}\n"
+            "یا «مبلغ دلخواه» رو بزن؛ کوتاه هم می‌شه: 10m یعنی "
+            "۱۰ میلیون، 1b یعنی ۱ میلیارد.\n"
             f"حداقل مبلغ شرط: {fmt(settings.min_entry)} میوپوینت\n"
             f"{howto}")
 
@@ -1761,7 +1779,7 @@ async def _mini_amount_reply(update: Update,
     if amount is None:
         await _edit_reply_panel(
             update, context, state.get("panel_message_id"),
-            "❌ مبلغ رو درست بفرست، مثلاً 5000000 یا 10م یا 10m\n"
+            "❌ مبلغ رو درست بفرست، مثلاً 5000000 یا 10م یا 1b\n"
             "دوباره در جواب همین پنل بفرست 👇",
             _mini_game_keyboard(game, state.get("coin_side")))
         return True
@@ -1802,7 +1820,7 @@ async def mini_game_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE,
     arg = _norm_digits(parts[0])
     amount = int(user["balance"]) if arg in ("همه", "all") else _parse_transfer_amount(parts[0])
     if amount is None:
-        await msg.reply_text("❌ مبلغ رو عدد بفرست، مثلاً 5000000 یا 10م", entities=_ents("❌ مبلغ رو عدد بفرست، مثلاً 5000000 یا 10م"))
+        await msg.reply_text("❌ مبلغ رو عدد بفرست، مثلاً 5000000 یا 10م یا 1b", entities=_ents("❌ مبلغ رو عدد بفرست، مثلاً 5000000 یا 10م یا 1b"))
         return
     if amount < settings.min_entry:
         await msg.reply_text(f"{_min_entry_text()}\nموجودی حسابت: 💰 {fmt(int(user['balance']))}", entities=_ents(f"{_min_entry_text()}\nموجودی حسابت: 💰 {fmt(int(user['balance']))}"))
@@ -1906,7 +1924,7 @@ async def _bank_withdraw_reply(update: Update, context: ContextTypes.DEFAULT_TYP
     panel_id = state.get("panel_message_id")
     if amount is None:
         await _edit_reply_panel(update, context, panel_id,
-            "❌ مبلغ برداشت رو درست بفرست، مثلاً 5000000 یا 10م\n"
+            "❌ مبلغ برداشت رو درست بفرست، مثلاً 5000000 یا 10م یا 1b\n"
             "دوباره در جواب همین پنل بفرست 👇", _back_keyboard("bank:open"))
         return True
     if amount < settings.min_entry:
@@ -2538,7 +2556,7 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
                "دوباره بنویس: بانک میویی، روی «تراکنش های اخیر» بزن "
                "و روی پنلش ریپلای بزن: ثبت تراکنش؛ "
                "مبلغ رو خودم می‌خونم و درجا خودکار شارژ می‌شی.\n"
-               "اگه باز نشد، مبلغ رو هم بنویس: ثبت تراکنش 5m")
+               "اگه باز نشد، مبلغ رو هم بنویس: ثبت تراکنش 5m یا ثبت تراکنش 1b")
         await msg.reply_text(err, entities=_ents(err))
         return
     if amount < settings.min_entry:
@@ -2702,7 +2720,7 @@ async def transfer_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE,
     amount = _parse_transfer_amount(amount_raw)
     if amount is None:
         await msg.reply_text(
-            "❌ مبلغ انتقال رو درست بفرست، مثلاً: انتقال میو پوینت 10م", entities=_ents("❌ مبلغ انتقال رو درست بفرست، مثلاً: انتقال میو پوینت 10م"))
+            "❌ مبلغ انتقال رو درست بفرست، مثلاً: انتقال میو پوینت 10م یا انتقال میو پوینت 1b", entities=_ents("❌ مبلغ انتقال رو درست بفرست، مثلاً: انتقال میو پوینت 10م یا انتقال میو پوینت 1b"))
         return
     if amount < settings.transfer_min:
         await msg.reply_text(
@@ -2883,7 +2901,7 @@ async def panel_reply(update: Update, context: ContextTypes.DEFAULT_TYPE) -> boo
     amount = _parse_coin_amount(msg.text.strip())
     if amount is None:
         await _edit_reply_panel(update, context, draft.get("panel_message_id"),
-            "❌ مبلغ رو درست بفرست، مثلاً 5000000 یا 10م یا 10m\n"
+            "❌ مبلغ رو درست بفرست، مثلاً 5000000 یا 10م یا 1b\n"
             "دوباره در جواب همین پنل بفرست 👇", _setup_keyboard(draft))
         return True
     if amount < settings.min_entry:
@@ -2926,7 +2944,7 @@ async def qamar_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         amount = _parse_coin_amount(parts[1])
         if amount is None:
             await msg.reply_text(
-                "❌ مبلغ رو درست بفرست، مثلاً `قمار 5000000` یا `قمار 10م` یا `قمار 10m`", entities=_ents("❌ مبلغ رو درست بفرست، مثلاً `قمار 5000000` یا `قمار 10م` یا `قمار 10m`"))
+                "❌ مبلغ رو درست بفرست، مثلاً `قمار 5000000` یا `قمار 10م` یا `قمار 1b`", entities=_ents("❌ مبلغ رو درست بفرست، مثلاً `قمار 5000000` یا `قمار 10م` یا `قمار 1b`"))
             return
     if amount < settings.min_entry:
         await msg.reply_text(
@@ -3037,7 +3055,7 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
                  "10m 1900 دارت\n"
                  "یعنی 10m مبلغه، 1900 رمزه و دارت اسم بازیه.\n"
                  "بازی‌ها: گردونه شانس، تاس، بولینگ، بسکتبال، دارت، شیر یا خط\n"
-                 "مبلغ این‌جوری هم می‌شه: 10m یا ۱۰م یا 10000000\n"
+                 "مبلغ این‌جوری هم می‌شه: 10m یا ۱۰م یا 1b (۱ میلیارد) یا 10000000\n"
                  f"حداقل مبلغ: {fmt(settings.min_entry)} میوپوینت")
         await query.edit_message_text(
             ptext,
@@ -3238,7 +3256,7 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
                 text = (f"{services.game_label(game)} 🪙\n"
                         "➖➖➖➖➖➖➖➖➖➖\n"
                         "مبلغ شرط رو در جواب همین پنل بفرست 👇\n"
-                        "مثلاً 5000000 یا 10م یا 10m\n"
+                        "مثلاً 5000000 یا 10م یا 1b (یعنی ۱ میلیارد)\n"
                         f"حداقل مبلغ شرط: {fmt(settings.min_entry)} "
                         "میوپوینت")
                 await query.edit_message_text(
@@ -4042,7 +4060,8 @@ async def _private_table_cmd(update, context, text: str) -> bool:
             return True
         note = ("🔒 میز خصوصی با رمز\n"
                 "همین‌جا توی گروه بفرست: 10m 1900 دارت\n"
-                "یعنی 10m مبلغه، 1900 رمزه و دارت اسم بازیه.")
+                "یعنی 10m مبلغه، 1900 رمزه و دارت اسم بازیه.\n"
+                "مبلغ 1b هم می‌شه، یعنی ۱ میلیارد.")
         await update.message.reply_text(note, entities=_ents(note))
         return True
     return await _private_group_typed(
@@ -4130,7 +4149,7 @@ async def _private_setup_reply(update, context, text_override=None,
             await _pv_reply(
                 update, context, state,
                 "این‌جوری بفرست: مبلغ رمز اسم بازی\n"
-                "مثلاً: 10m 1900 دارت\nدوباره همین‌جا بفرست 👇")
+                "مثلاً: 10m 1900 دارت (مبلغ 1b هم می‌شه، یعنی ۱ میلیارد)\nدوباره همین‌جا بفرست 👇")
             return True
         if game == "coin" and coin_side is None:
             coin_side = "شیر"
@@ -4140,12 +4159,12 @@ async def _private_setup_reply(update, context, text_override=None,
         await _pv_reply(
             update, context, state,
             "این‌جوری بفرست: مبلغ رمز اسم بازی\n"
-            "مثلاً: 10m 1900 دارت\nدوباره همین‌جا بفرست 👇")
+            "مثلاً: 10m 1900 دارت (مبلغ 1b هم می‌شه، یعنی ۱ میلیارد)\nدوباره همین‌جا بفرست 👇")
         return True
     if amount is None or amount < settings.min_entry:
         await _pv_reply(
             update, context, state,
-            _min_entry_text() + "\nمثلاً: 10m 1900 دارت\n"
+            _min_entry_text() + "\nمثلاً: 10m 1900 دارت (مبلغ 1b هم می‌شه)\n"
             "دوباره همین‌جا بفرست 👇")
         return True
     group_chat_id = state.get("group_chat_id")
@@ -4385,7 +4404,7 @@ async def _adjust_balance_cmd(update: Update,
     sign = -1 if arg.startswith("-") else 1
     amount = _parse_coin_amount(arg.lstrip("+-").strip())
     if amount is None:
-        err = "❌ مثال: اصلاح موجودی -6m یا اصلاح موجودی +5m"
+        err = "❌ مثال: اصلاح موجودی -6m یا اصلاح موجودی +5m یا اصلاح موجودی +1b"
         await msg.reply_text(err, entities=_ents(err))
         return True
     target = update.effective_user

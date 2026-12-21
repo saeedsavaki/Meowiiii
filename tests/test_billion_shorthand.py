@@ -1,0 +1,154 @@
+"""«1b» = ۱ میلیارد everywhere an amount is typed (Saeed,
+2026-12-22: «دستور 1b، 100b کلا کار کنه مثلا برای زدن مبلغ و
+چیدن میز برای برداشت میوپوینت و هر چیز دیگه»).
+
+One parser (_parse_coin_amount) serves every typed amount; these
+tests pin the billion shorthand, the cap, and that the withdraw /
+table / transfer / admin-fee routes really go through it. The
+help texts must also SAY 1b works (Saeed: «توضیحات قسمت برداشت
+هم اضافه کن که دستور 1b هم کار میکنه»).
+"""
+import importlib.util
+import pathlib
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+HAS_DEPS = all(importlib.util.find_spec(m) for m in
+               ("telegram", "asyncpg", "redis", "dotenv"))
+HANDLERS = pathlib.Path("app/handlers.py").read_text(encoding="utf-8")
+# Import handlers/services NOW, at module load: other test modules
+# install telegram/dotenv stubs into sys.modules at import time,
+# and a later `from app import handlers` would then fail (the
+# pre-existing test_money_flows discover error). Alphabetically
+# this module loads before those stub modules.
+if HAS_DEPS:
+    from app import handlers, services  # noqa: F401
+SERVICES = pathlib.Path("app/services.py").read_text(encoding="utf-8")
+
+
+@unittest.skipUnless(HAS_DEPS, "telegram/asyncpg not installed")
+class BillionShorthand(unittest.TestCase):
+    def test_billion_forms(self):
+        _parse_coin_amount = handlers._parse_coin_amount
+        cases = {"1b": 1_000_000_000, "100b": 100_000_000_000,
+                 "1.5b": 1_500_000_000, "1B": 1_000_000_000,
+                 "۱b": 1_000_000_000, "1میلیارد": 1_000_000_000,
+                 "۱میلیارد": 1_000_000_000, "1ب": 1_000_000_000,
+                 "2.5ب": 2_500_000_000, "1,000b": 1_000_000_000_000,
+                 # older shorthands unchanged
+                 "10m": 10_000_000, "10م": 10_000_000,
+                 "5000k": 5_000_000, "5000000": 5_000_000}
+        for raw, want in cases.items():
+            self.assertEqual(_parse_coin_amount(raw), want, raw)
+
+    def test_rejects_and_cap(self):
+        _parse_coin_amount = handlers._parse_coin_amount
+        for raw in ("0b", "-1b", "b", "1bb", "1.5.2b", "abc", "",
+                    "1000000001b", "2000000000b"):  # over 10**18 cap
+            self.assertIsNone(_parse_coin_amount(raw), raw)
+        self.assertEqual(_parse_coin_amount("1000000000b"), 10**18)
+
+    def test_transfer_alias_is_same_parser(self):
+        _parse_transfer_amount = handlers._parse_transfer_amount
+        self.assertEqual(_parse_transfer_amount("1b"), 1_000_000_000)
+        self.assertEqual(_parse_transfer_amount("100b"), 100_000_000_000)
+
+
+class RoutesUseCoinParser(unittest.TestCase):
+    """Every typed-amount route goes through _parse_coin_amount
+    (transfer via its alias); IDs stay on plain _parse_amount."""
+
+    def _segment(self, start, end):
+        return HANDLERS.split(start, 1)[1].split(end, 1)[0]
+
+    def test_withdraw_table_mini_private_deposit_adjust(self):
+        for start, end in (
+                ("async def _bank_withdraw_reply",
+                 "async def _bank_change_account_reply"),
+                ("async def panel_reply", "async def qamar_cmd"),
+                ("async def qamar_cmd", "async def on_callback"),
+                ("async def _mini_amount_reply", "async def mini_game_cmd"),
+                ("async def _private_setup_reply",
+                 "async def _private_password_reply"),
+                ("async def register_tx_cmd",
+                 "def _account_from_panel"),
+                ("async def _adjust_balance_cmd", "async def on_text"),
+                ("async def _admin_fee_reply",
+                 "DEFAULT_WELCOME_TEXT")):
+            self.assertIn("_parse_coin_amount", self._segment(start, end),
+                          start)
+
+    def test_transfer_route(self):
+        seg = self._segment("async def transfer_cmd",
+                            "def _min_entry_text")
+        self.assertIn("_parse_transfer_amount(amount_raw)", seg)
+
+    def test_ids_stay_plain(self):
+        for start, end in (
+                ("async def _admin_add_reply",
+                 "async def _admin_reply_state"),
+                ("async def _admin_lookup_reply",
+                 "async def _admin_bcast_reply"),
+                ("async def _admin_ban_reply",
+                 "async def _admin_ticket_reply")):
+            seg = self._segment(start, end)
+            self.assertIn("_parse_amount(", seg, start)
+            self.assertNotIn("_parse_coin_amount", seg, start)
+
+
+@unittest.skipUnless(HAS_DEPS, "telegram/asyncpg not installed")
+class WithdrawAccepts1b(unittest.IsolatedAsyncioTestCase):
+    async def test_withdraw_reply_1b_deducts_billion(self):
+        from app import db
+        user = {"telegram_id": 42, "username": "p",
+                "first_name": "بازیکن", "balance": 5_000_000_000,
+                "bank_account": "123456789012"}
+        msg = SimpleNamespace(
+            text="1b", chat_id=-1001,
+            reply_to_message=SimpleNamespace(
+                message_id=77, text="برداشت میوپوینت", caption=None,
+                from_user=SimpleNamespace(id=999, is_bot=True)),
+            reply_text=AsyncMock())
+        update = SimpleNamespace(
+            message=msg,
+            effective_user=SimpleNamespace(id=42),
+            effective_chat=SimpleNamespace(id=-1001))
+        context = SimpleNamespace(bot=SimpleNamespace(
+            send_message=AsyncMock(), edit_message_text=AsyncMock()))
+        fake_redis = SimpleNamespace(
+            get=AsyncMock(return_value='{"panel_message_id": 77}'),
+            getdel=AsyncMock(return_value='{"panel_message_id": 77}'),
+            delete=AsyncMock(), set=AsyncMock())
+        deduct = AsyncMock(return_value=(4_000_000_000, 3, 250_000))
+        with patch.object(handlers, "_ensure_user",
+                          AsyncMock(return_value=user)), \
+             patch.object(handlers.rds, "get_redis",
+                          return_value=fake_redis), \
+             patch.object(db, "withdraw_deduct", deduct):
+            handled = await handlers._bank_withdraw_reply(update, context)
+        self.assertTrue(handled)
+        deduct.assert_awaited_once_with(42, 1_000_000_000)
+
+
+@unittest.skipUnless(HAS_DEPS, "telegram/asyncpg not installed")
+class HelpTextsSay1b(unittest.TestCase):
+    def test_withdraw_panel_explains_1b(self):
+        txt = services.withdraw_text("100030009000", 0, "250000")
+        self.assertIn("1b یعنی ۱ میلیارد", txt)
+
+    def test_other_amount_texts_explain_1b(self):
+        self.assertIn("1b", services.AMOUNT_PROMPT)
+        self.assertIn("1b", services.transfer_usage_text())
+        self.assertIn("1b", services.deposit_guide_text())
+        self.assertIn("1b", services.RULES_TEXT)
+        self.assertIn("1b", handlers._mini_game_text("dice"))
+        # error messages / guides in handlers source
+        for needle in ("قمار 1b", "انتقال میو پوینت 1b",
+                       "ثبت تراکنش 1b", "اصلاح موجودی +1b",
+                       "مبلغ برداشت رو درست بفرست، مثلاً 5000000 یا 10م یا 1b"):
+            self.assertIn(needle, HANDLERS, needle)
+
+
+if __name__ == "__main__":
+    unittest.main()
