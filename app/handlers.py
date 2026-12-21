@@ -4444,10 +4444,60 @@ async def _adjust_balance_cmd(update: Update,
     return True
 
 
+async def _owner_custom_emoji_reply(update: Update) -> bool:
+    """Owner-only premium-emoji id echo (Saeed 2026-12-22: he cannot
+    send a premium sticker in the main chat to change the 🏦 bank
+    emoji, so he sends it here instead). In a PRIVATE chat with the
+    bot, a message from the owner that is just premium emoji (no
+    command words, not a reply to a panel) gets a reply listing each
+    custom_emoji_id with its fallback emoji, tap-to-copy. Group
+    messages, other users, edited messages and ordinary owner
+    messages without premium emoji are untouched."""
+    msg = update.effective_message
+    chat = update.effective_chat
+    user = update.effective_user
+    if (msg is None or not msg.text or update.edited_message is not None
+            or chat is None or getattr(chat, "type", None) != "private"
+            or user is None or not _is_owner(int(user.id))
+            or msg.reply_to_message is not None):
+        return False
+    ents = [e for e in (msg.entities or [])
+            if str(getattr(e, "type", "")) == "custom_emoji"
+            and getattr(e, "custom_emoji_id", None)]
+    if not ents:
+        return False
+    raw = msg.text.encode("utf-16-le")
+    spans = []
+    lines = []
+    for e in sorted(ents, key=lambda x: x.offset):
+        start, end = e.offset * 2, (e.offset + e.length) * 2
+        if start < 0 or end > len(raw) or start >= end:
+            continue
+        fallback = raw[start:end].decode("utf-16-le", "replace")
+        spans.append((start, end))
+        lines.append((fallback, str(e.custom_emoji_id)))
+    if not lines:
+        return False
+    # Only an emoji-only message is an id request; a command that
+    # merely contains a premium emoji keeps its normal routing.
+    rest = raw
+    for start, end in sorted(spans, reverse=True):
+        rest = rest[:start] + rest[end:]
+    if any(ch.isalnum() for ch in rest.decode("utf-16-le", "replace")):
+        return False
+    text = "آیدی ایموجی پریمیوم:\n" + "\n".join(
+        f"{fallback} {cid}" for fallback, cid in lines)
+    await msg.reply_text(
+        text, entities=_ents(text, code=tuple(cid for _f, cid in lines)))
+    return True
+
+
 async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Route plain group text. Reply-to-panel amounts are checked first."""
     msg = update.effective_message
     if msg is None or not msg.text:
+        return
+    if await _owner_custom_emoji_reply(update):
         return
     if _is_deposit_guide_reply(msg):
         return  # reply to the deposit guide: total silence (above)
