@@ -218,9 +218,9 @@ class Settings:
     emoji_check: str = os.getenv("EMOJI_CHECK", "5830144944399981619")
     emoji_cross: str = os.getenv("EMOJI_CROSS", "5857415006022278161")
     emoji_trophy: str = os.getenv("EMOJI_TROPHY", "5873162413418750112")
-    # Saeed 2026-12-22 sent this exact premium 🏦 as the new bank
-    # sticker beside «بانک» (replaces 5859667780793539624).
-    emoji_bank: str = os.getenv("EMOJI_BANK", "5832240029446971049")
+    # Saeed 2026-12-22 asked for the previous premium 🏦 beside
+    # «بانک» back (reverts the same-day 5832240029446971049 pick).
+    emoji_bank: str = os.getenv("EMOJI_BANK", "5859667780793539624")
     emoji_user: str = os.getenv("EMOJI_USER", "5843973755545590553")
     emoji_medal1: str = os.getenv("EMOJI_MEDAL1", "5832692422647226240")
     emoji_medal2: str = os.getenv("EMOJI_MEDAL2", "5834620746999012948")

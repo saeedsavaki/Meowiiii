@@ -175,10 +175,11 @@ class ResultPanel(unittest.TestCase):
                              ["6012628067468451853"])
 
     def test_bank_sticker_is_saeeds_sent_pick(self):
-        # Saeed 2026-12-22 sent the new premium bank sticker id.
+        # Saeed 2026-12-22 asked for the previous premium bank
+        # sticker back beside «بانک».
         ents = premium_entities("🏦")
         self.assertEqual([e.custom_emoji_id for e in ents],
-                         ["5832240029446971049"])
+                         ["5859667780793539624"])
 
     def test_premium_cap_prioritises_stickers_over_divider(self):
         # Long panels (rules/history) exceed 50 entities: stickers
