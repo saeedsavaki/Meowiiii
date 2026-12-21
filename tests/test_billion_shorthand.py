@@ -150,13 +150,13 @@ class HelpTextsSayShorthandForms(unittest.TestCase):
         # Saeed 2026-12-22 01:48: «بنویس برای مثال: اینجوری» —
         # «برای مثال:» comes before the amount examples.
         self.assertIn("مبلغ رو کوتاه هم می‌تونی بنویسی، برای مثال: "
-                      "10م، 10m، 1b.", txt)
+                      "1b، 10m، 10م.", txt)
         self.assertNotIn("یعنی", txt.split("مبلغ رو کوتاه")[1])
 
     def test_amount_examples_say_for_example(self):
         self.assertEqual(
             handlers.AMOUNT_HINT,
-            "مبلغ کوتاه، برای مثال: 10م، 10m، 1b")
+            "مبلغ کوتاه، برای مثال: 1b، 10m، 10م")
         for txt in (services.AMOUNT_PROMPT,
                     services.transfer_usage_text(),
                     services.deposit_guide_text(),
@@ -166,9 +166,13 @@ class HelpTextsSayShorthandForms(unittest.TestCase):
             self.assertIn("برای مثال:", txt)
         # Saeed 2026-12-22 01:53: «بین 10 م و 10m و 1b یا نزار
         # ویرگول بزار» — Persian comma between amount examples,
-        # never «یا».
+        # never «یا». Saeed 2026-12-22 01:55 live test: «1b قبل
+        # از 10m هست، به ترتیب باید باشن 10م 10m و 1b» — lists
+        # are written reversed-logical («1b، 10m، 10م») so the
+        # RTL panel renders them visually 10م، 10m، 1b.
         for src in (HANDLERS, SERVICES):
-            self.assertIn("10م، 10m، 1b", src)
+            self.assertIn("1b، 10m، 10م", src)
+            self.assertNotIn("10م، 10m، 1b", src)
             self.assertNotIn("10م یا 10m", src)
             self.assertNotIn("5000000 یا 10م", src)
         # no amount example left behind «مثلاً»/«مثال:» in user texts
@@ -187,8 +191,8 @@ class HelpTextsSayShorthandForms(unittest.TestCase):
         for needle in ("قمار 10م", "قمار 10m", "قمار 1b",
                        "انتقال میو پوینت 1b", "ثبت تراکنش 1b",
                        "اصلاح موجودی +1b",
-                       "مبلغ برداشت رو درست بفرست، برای مثال: 5000000، "
-                       "10م، 10m، 1b"):
+                       "مبلغ برداشت رو درست بفرست، برای مثال: 1b، "
+                       "10m، 10م، 5000000"):
             self.assertIn(needle, HANDLERS, needle)
 
     def test_every_amount_retry_explains_forms(self):

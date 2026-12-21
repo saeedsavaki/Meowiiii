@@ -62,7 +62,7 @@ class DepositGuideReplySilence(unittest.TestCase):
             "🐱 برداشت میوپوینت 🪙\n"
             "❗ مبلغ برداشت رو در جواب همین پنل بفرست.")))
         self.assertFalse(fn(_msg(
-            "❌ مبلغ برداشت رو درست بفرست، برای مثال: 5000000، 10م")))
+            "❌ مبلغ برداشت رو درست بفرست، برای مثال: 1b، 10m، 10م، 5000000")))
 
     def test_text_and_dice_paths_guard_first(self):
         # on_text: silence guard runs before every other route
