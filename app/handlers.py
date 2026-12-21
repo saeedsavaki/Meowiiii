@@ -1885,8 +1885,10 @@ async def balance_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
 def _bank_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
-        [_btn("💳 واریز", "bank:deposit", style="success", emoji="money"),
-         _btn("💸 برداشت", "bank:withdraw", style="primary", emoji="money")],
+        # Saeed 2026-12-22: deposit/withdraw premium stickers are
+        # ➕ (plus) and ➖ (line), the picks he sent for the bank.
+        [_btn("➕ واریز", "bank:deposit", style="success", emoji="plus"),
+         _btn("➖ برداشت", "bank:withdraw", style="primary", emoji="line")],
         [_btn("🏦 تغییر شماره حساب", "bank:change_account", style="primary")],
         # Saeed 2026-12-18: no copy-intermediary button on the main
         # bank panel — it stays only in the deposit guide.

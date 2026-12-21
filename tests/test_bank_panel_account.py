@@ -17,7 +17,10 @@ class BankPanel(unittest.TestCase):
         from app import services
         self.assertIn("ثبت نشده", services.bank_text(None, 0))
     def test_buttons(self):
-        self.assertIn('_btn("💳 واریز", "bank:deposit"', HANDLERS)
+        # Saeed 2026-12-22: bank deposit/withdraw premium stickers
+        # are ➕ (plus) and ➖ (line).
+        self.assertIn('_btn("➕ واریز", "bank:deposit", style="success", emoji="plus")', HANDLERS)
+        self.assertIn('_btn("➖ برداشت", "bank:withdraw", style="primary", emoji="line")', HANDLERS)
         self.assertIn('[_btn("🏦 تغییر شماره حساب", "bank:change_account"', HANDLERS)
         self.assertNotIn("حساب من", HANDLERS)
         self.assertIn('bank_text(user.get("bank_account")', HANDLERS)
