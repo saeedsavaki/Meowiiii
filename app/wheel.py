@@ -53,13 +53,32 @@ SYMBOLS = ["BAR", "🍇", "🍋", "7️⃣"]
 # symbols_text and game logic keep the literal "BAR".
 BAR_DISPLAY = "🅱️🅰️®️"
 
+# The panel text around the symbols is Persian (RTL). Emoji are
+# bidi-neutral, so in an RTL paragraph Telegram rendered the reel
+# sequence right-to-left: score 12 (reels 7 🍋 BAR) showed as
+# BAR 🍋 7 and the BAR letters themselves as RAB (Saeed
+# 2026-12-22 01:25 screenshot). Wrapping the whole sequence in an
+# LTR isolate (U+2066 LEFT-TO-RIGHT ISOLATE .. U+2069 POP
+# DIRECTIONAL ISOLATE) makes it read exactly like the slot reels,
+# left to right, BAR as B-A-R, without touching the Persian text
+# or player names around it. The control chars are 1 UTF-16 unit
+# each; premium.py computes entity offsets over the full text, so
+# premium stickers stay on their emoji.
+LTR_ISOLATE = "\u2066"
+POP_ISOLATE = "\u2069"
+
 
 def display_symbols_text(symbols_text: str) -> str:
     """Panel display of stored symbols_text (token-wise, so words
-    or names merely containing BAR are untouched)."""
-    return " ".join(
+    or names merely containing BAR are untouched), wrapped in an
+    LTR isolate so the reels read left-to-right inside the RTL
+    Persian panel."""
+    shown = " ".join(
         BAR_DISPLAY if tok == "BAR" else tok
         for tok in (symbols_text or "").split(" "))
+    if not shown.strip():
+        return shown
+    return f"{LTR_ISOLATE}{shown}{POP_ISOLATE}"
 # Display strength, highest first (for README / tie discussion only).
 SYMBOL_RANK = {"7️⃣": 4, "BAR": 3, "🍋": 2, "🍇": 1}
 

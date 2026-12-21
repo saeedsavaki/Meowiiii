@@ -12,7 +12,8 @@ import unittest
 from app import services
 from app.config import premium_emoji_id
 from app.premium import premium_entities
-from app.wheel import BAR_DISPLAY, display_symbols_text, score_line
+from app.wheel import (BAR_DISPLAY, LTR_ISOLATE, POP_ISOLATE,
+                       display_symbols_text, score_line)
 
 BAR_IDS = {premium_emoji_id(c) for c in ("bar_b", "bar_a", "bar_r")}
 
@@ -57,8 +58,9 @@ class BarPremium(unittest.TestCase):
         self.assertIn(BAR_DISPLAY, line)
         self.assertNotIn("BAR", line)
         self.assertEqual(rounds[0]["symbols_text"], "🍋 🍇 BAR")
-        self.assertEqual(display_symbols_text("BARBARA BAR"),
-                         f"BARBARA {BAR_DISPLAY}")
+        self.assertEqual(
+            display_symbols_text("BARBARA BAR"),
+            f"{LTR_ISOLATE}BARBARA {BAR_DISPLAY}{POP_ISOLATE}")
 
     def test_latin_bar_and_names_untouched(self):
         text = "BARBARA و BAR و ® تنها"
