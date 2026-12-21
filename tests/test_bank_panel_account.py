@@ -18,12 +18,24 @@ class BankPanel(unittest.TestCase):
         self.assertIn("ثبت نشده", services.bank_text(None, 0))
     def test_buttons(self):
         # Saeed 2026-12-22: bank deposit/withdraw premium stickers
-        # are ➕ (plus) and ➖ (line).
+        # are ➕ (plus) and ➖ (line); withdraw plain/default, no
+        # colour ('primary' rendered red on his client).
         self.assertIn('_btn("➕ واریز", "bank:deposit", style="success", emoji="plus")', HANDLERS)
-        self.assertIn('_btn("➖ برداشت", "bank:withdraw", style="primary", emoji="line")', HANDLERS)
+        self.assertIn('_btn("➖ برداشت", "bank:withdraw", style="default", emoji="line")', HANDLERS)
         self.assertIn('[_btn("🏦 تغییر شماره حساب", "bank:change_account"', HANDLERS)
         self.assertNotIn("حساب من", HANDLERS)
         self.assertIn('bank_text(user.get("bank_account")', HANDLERS)
+    @unittest.skipUnless(HAS_DEPS, 'deps not installed')
+    def test_withdraw_button_plain_deposit_green(self):
+        from app.handlers import _bank_keyboard
+        from app.config import premium_emoji_id
+        dep, wd = _bank_keyboard().inline_keyboard[0]
+        self.assertEqual(dep.style, "success")
+        self.assertEqual(dep.icon_custom_emoji_id, premium_emoji_id("plus"))
+        # Plain: no style key sent to Telegram at all.
+        self.assertIsNone(getattr(wd, "style", None))
+        self.assertNotIn("style", wd.to_dict())
+        self.assertEqual(wd.icon_custom_emoji_id, premium_emoji_id("line"))
     def test_no_copy_intermediary_on_main_panel(self):
         # Saeed 2026-12-18: copy button only in the deposit guide.
         kb = HANDLERS.split("def _bank_keyboard")[1].split("\n\n\n")[0]
