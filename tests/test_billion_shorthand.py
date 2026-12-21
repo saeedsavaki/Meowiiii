@@ -147,7 +147,28 @@ class HelpTextsSayShorthandForms(unittest.TestCase):
     def test_withdraw_panel_explains_forms(self):
         txt = services.withdraw_text("100030009000", 0, "250000")
         self.assert_forms(txt)
+        # Saeed 2026-12-22 01:48: «بنویس برای مثال: اینجوری» —
+        # «برای مثال:» comes before the amount examples.
+        self.assertIn("مبلغ رو کوتاه هم می‌تونی بنویسی، برای مثال: "
+                      "10م یا 10m یا 1b.", txt)
         self.assertNotIn("یعنی", txt.split("مبلغ رو کوتاه")[1])
+
+    def test_amount_examples_say_for_example(self):
+        self.assertEqual(
+            handlers.AMOUNT_HINT,
+            "مبلغ کوتاه، برای مثال: 10م یا 10m یا 1b")
+        for txt in (services.AMOUNT_PROMPT,
+                    services.transfer_usage_text(),
+                    services.deposit_guide_text(),
+                    services.RULES_TEXT,
+                    handlers._mini_game_text("dice"),
+                    handlers._min_entry_text()):
+            self.assertIn("برای مثال:", txt)
+        # no amount example left behind «مثلاً»/«مثال:» in user texts
+        for src in (HANDLERS, SERVICES):
+            self.assertNotIn("مثلاً 5000000", src)
+            self.assertNotIn('"مثال: 5000000', src)
+            self.assertNotIn("مبلغ کوتاه: 10م", src)
 
     def test_other_amount_texts_explain_forms(self):
         self.assert_forms(services.AMOUNT_PROMPT)
@@ -159,7 +180,7 @@ class HelpTextsSayShorthandForms(unittest.TestCase):
         for needle in ("قمار 10م", "قمار 10m", "قمار 1b",
                        "انتقال میو پوینت 1b", "ثبت تراکنش 1b",
                        "اصلاح موجودی +1b",
-                       "مبلغ برداشت رو درست بفرست، مثلاً 5000000 یا "
+                       "مبلغ برداشت رو درست بفرست، برای مثال: 5000000 یا "
                        "10م یا 10m یا 1b"):
             self.assertIn(needle, HANDLERS, needle)
 
