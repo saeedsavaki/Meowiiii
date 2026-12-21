@@ -135,10 +135,10 @@ class WithdrawAccepts1b(unittest.IsolatedAsyncioTestCase):
 class HelpTextsSayShorthandForms(unittest.TestCase):
     # Saeed 2026-12-22 01:47: «هیچ جای بات عدد فارسی نباشه و برای
     # میلیون و میلیارد توضیحات نزار هیچ جا» — amount examples are
-    # just the forms 10م / 10m / 1b, no «یعنی میلیون/میلیارد», and
+    # just the forms 10م / 10m / 10b, no «یعنی میلیون/میلیارد», and
     # no Persian digits anywhere in user-visible text. Premium
     # keycap stickers (1️⃣ 2️⃣) stay as they are.
-    FORMS = ("10م", "10m", "1b")
+    FORMS = ("10م", "10m", "10b")
 
     def assert_forms(self, txt):
         for form in self.FORMS:
@@ -151,21 +151,22 @@ class HelpTextsSayShorthandForms(unittest.TestCase):
         # «برای مثال:» comes before the amount examples.
         # Saeed 2026-12-22 02:02: «1b چرا الان وسطه» — RLM
         # (U+200F) before every example keeps the visual order
-        # 10م، 10m، 1b in the RTL panel; stripped of RLM the
-        # text is exactly the natural-order list.
+        # 10م، 10m، 10b in the RTL panel; stripped of RLM the
+        # text is exactly the natural-order list. Saeed 02:06:
+        # «فقط 1b بشه 10b» — billion example is 10b.
         self.assertIn("مبلغ رو کوتاه هم می‌تونی بنویسی، برای مثال: "
-                      "\u200f10م، \u200f10m، \u200f1b.", txt)
-        self.assertIn("برای مثال: 10م، 10m، 1b.",
+                      "\u200f10م، \u200f10m، \u200f10b.", txt)
+        self.assertIn("برای مثال: 10م، 10m، 10b.",
                       txt.replace("\u200f", ""))
         self.assertNotIn("یعنی", txt.split("مبلغ رو کوتاه")[1])
 
     def test_amount_examples_say_for_example(self):
         self.assertEqual(
             handlers.AMOUNT_HINT,
-            "مبلغ کوتاه، برای مثال: \u200f10م، \u200f10m، \u200f1b")
+            "مبلغ کوتاه، برای مثال: \u200f10م، \u200f10m، \u200f10b")
         self.assertEqual(
             handlers.AMOUNT_HINT.replace("\u200f", ""),
-            "مبلغ کوتاه، برای مثال: 10م، 10m، 1b")
+            "مبلغ کوتاه، برای مثال: 10م، 10m، 10b")
         for txt in (services.AMOUNT_PROMPT,
                     services.transfer_usage_text(),
                     services.deposit_guide_text(),
@@ -177,8 +178,8 @@ class HelpTextsSayShorthandForms(unittest.TestCase):
         # ویرگول بزار» — Persian comma between amount examples,
         # never «یا».
         for src in (HANDLERS, SERVICES):
-            self.assertIn("\\u200f10م، \\u200f10m، \\u200f1b", src)
-            self.assertNotIn("10م، 10m، 1b", src)
+            self.assertIn("\\u200f10م، \\u200f10m، \\u200f10b", src)
+            self.assertNotIn("10م، 10m، 10b", src)
             self.assertNotIn("10م یا 10m", src)
             self.assertNotIn("5000000 یا 10م", src)
         # no amount example left behind «مثلاً»/«مثال:» in user texts
@@ -194,12 +195,12 @@ class HelpTextsSayShorthandForms(unittest.TestCase):
         self.assert_forms(services.RULES_TEXT)
         self.assert_forms(handlers._mini_game_text("dice"))
         # error messages / guides in handlers source
-        for needle in ("قمار 10م", "قمار 10m", "قمار 1b",
-                       "انتقال میو پوینت 1b", "ثبت تراکنش 1b",
-                       "اصلاح موجودی +1b",
+        for needle in ("قمار 10م", "قمار 10m", "قمار 10b",
+                       "انتقال میو پوینت 10b", "ثبت تراکنش 10b",
+                       "اصلاح موجودی +10b",
                        "مبلغ برداشت رو درست بفرست، برای مثال: "
                        "\\u200f5000000، \\u200f10م، \\u200f10m، "
-                       "\\u200f1b"):
+                       "\\u200f10b"):
             self.assertIn(needle, HANDLERS, needle)
 
     def test_every_amount_retry_explains_forms(self):
@@ -211,7 +212,7 @@ class HelpTextsSayShorthandForms(unittest.TestCase):
                        "{AMOUNT_HINT}",
                        "یه مبلغ بالاتر در جواب همین پنل بفرست 👇\\n"
                        "{AMOUNT_HINT}",
-                       "ثبت تراکنش 1b",
+                       "ثبت تراکنش 10b",
                        "حداقل واریز",
                        "حداقل انتقال"):
             self.assertIn(needle, HANDLERS, needle)
