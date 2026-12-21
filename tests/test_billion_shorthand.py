@@ -132,21 +132,33 @@ class WithdrawAccepts1b(unittest.IsolatedAsyncioTestCase):
 
 
 @unittest.skipUnless(HAS_DEPS, "telegram/asyncpg not installed")
-class HelpTextsSay1b(unittest.TestCase):
-    def test_withdraw_panel_explains_1b(self):
+class HelpTextsSayShorthandForms(unittest.TestCase):
+    # Saeed 2026-12-22 01:40: «برای توضیحات ها جاهایی که توضیحات
+    # دارن بنویس 10م 10m، 1b، ۱۰م رو هم اضافه کن» — every amount
+    # explanation shows 10م / 10m / 1b / ۱۰م.
+    FORMS = ("10م", "10m", "1b", "۱۰م")
+
+    def assert_forms(self, txt):
+        for form in self.FORMS:
+            self.assertIn(form, txt, form)
+
+    def test_withdraw_panel_explains_forms(self):
         txt = services.withdraw_text("100030009000", 0, "250000")
+        self.assert_forms(txt)
         self.assertIn("1b یعنی ۱ میلیارد", txt)
 
-    def test_other_amount_texts_explain_1b(self):
-        self.assertIn("1b", services.AMOUNT_PROMPT)
-        self.assertIn("1b", services.transfer_usage_text())
-        self.assertIn("1b", services.deposit_guide_text())
-        self.assertIn("1b", services.RULES_TEXT)
-        self.assertIn("1b", handlers._mini_game_text("dice"))
+    def test_other_amount_texts_explain_forms(self):
+        self.assert_forms(services.AMOUNT_PROMPT)
+        self.assert_forms(services.transfer_usage_text())
+        self.assert_forms(services.deposit_guide_text())
+        self.assert_forms(services.RULES_TEXT)
+        self.assert_forms(handlers._mini_game_text("dice"))
         # error messages / guides in handlers source
-        for needle in ("قمار 1b", "انتقال میو پوینت 1b",
-                       "ثبت تراکنش 1b", "اصلاح موجودی +1b",
-                       "مبلغ برداشت رو درست بفرست، مثلاً 5000000 یا 10م یا 1b"):
+        for needle in ("قمار 10م", "قمار 10m", "قمار ۱۰م", "قمار 1b",
+                       "انتقال میو پوینت 1b", "ثبت تراکنش 1b",
+                       "اصلاح موجودی +1b",
+                       "مبلغ برداشت رو درست بفرست، مثلاً 5000000 یا "
+                       "10م یا 10m یا ۱۰م یا 1b"):
             self.assertIn(needle, HANDLERS, needle)
 
 
