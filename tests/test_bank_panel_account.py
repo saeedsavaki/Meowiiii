@@ -18,25 +18,26 @@ class BankPanel(unittest.TestCase):
         self.assertIn("ثبت نشده", services.bank_text(None, 0))
     def test_buttons(self):
         # Saeed 2026-12-22: deposit premium ➕ (plus), green;
-        # withdraw BUTTON red 'danger' with a PLAIN unicode ➖, no
-        # premium line icon («دکمه منفی نه خود منفی، دکمش قرمز بشه»).
+        # withdraw BUTTON red 'danger' with the red premium ➖
+        # (line) icon before the label («منفی قرمز پریمیوم باشه،
+        # بیاد جلوش مثل مثبت»); label has no unicode ➖.
         self.assertIn('_btn("➕ واریز", "bank:deposit", style="success", emoji="plus")', HANDLERS)
-        self.assertIn('_btn("➖ برداشت", "bank:withdraw", style="danger", emoji="")', HANDLERS)
+        self.assertIn('_btn("برداشت", "bank:withdraw", style="danger", emoji="line")', HANDLERS)
         self.assertIn('[_btn("🏦 تغییر شماره حساب", "bank:change_account"', HANDLERS)
         self.assertNotIn("حساب من", HANDLERS)
         self.assertIn('bank_text(user.get("bank_account")', HANDLERS)
     @unittest.skipUnless(HAS_DEPS, 'deps not installed')
-    def test_withdraw_button_red_plain_minus_deposit_green(self):
+    def test_withdraw_button_red_premium_minus_deposit_green(self):
         from app.handlers import _bank_keyboard
         from app.config import premium_emoji_id
         dep, wd = _bank_keyboard().inline_keyboard[0]
         self.assertEqual(dep.style, "success")
         self.assertEqual(dep.icon_custom_emoji_id, premium_emoji_id("plus"))
-        # Red button, plain unicode minus, no premium icon.
+        # Red button, red premium minus icon (rendered before the
+        # label by Telegram), label itself plain «برداشت».
         self.assertEqual(wd.style, "danger")
-        self.assertEqual(wd.text, "➖ برداشت")
-        self.assertIsNone(getattr(wd, "icon_custom_emoji_id", None))
-        self.assertNotIn("icon_custom_emoji_id", wd.to_dict())
+        self.assertEqual(wd.text, "برداشت")
+        self.assertEqual(wd.icon_custom_emoji_id, premium_emoji_id("line"))
     def test_no_copy_intermediary_on_main_panel(self):
         # Saeed 2026-12-18: copy button only in the deposit guide.
         kb = HANDLERS.split("def _bank_keyboard")[1].split("\n\n\n")[0]

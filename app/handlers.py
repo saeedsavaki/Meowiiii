@@ -1886,14 +1886,14 @@ async def balance_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
 def _bank_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
-        # Saeed 2026-12-22: deposit gets the premium ➕ (plus) he
-        # sent, green; the withdraw BUTTON itself is red
-        # ('danger') with a PLAIN unicode ➖ — «میخام دکمه منفی نه
-        # خود منفی، دکمش قرمز بشه»: the button is red, the minus
-        # stays plain, not the red premium line sticker. emoji=""
-        # stops _btn inferring the premium 'line' icon.
+        # Saeed 2026-12-22: deposit green with premium ➕ (plus);
+        # withdraw BUTTON red ('danger') with the red premium ➖
+        # (line) icon BEFORE the label like the plus — «منها چرا
+        # پشت کلمه برداشته بیاد جلوش مثل مثبت، منفی قرمز
+        # پریمیوم باشه». Label carries no unicode ➖ of its own,
+        # so the minus cannot render behind the word.
         [_btn("➕ واریز", "bank:deposit", style="success", emoji="plus"),
-         _btn("➖ برداشت", "bank:withdraw", style="danger", emoji="")],
+         _btn("برداشت", "bank:withdraw", style="danger", emoji="line")],
         [_btn("🏦 تغییر شماره حساب", "bank:change_account", style="primary")],
         # Saeed 2026-12-18: no copy-intermediary button on the main
         # bank panel — it stays only in the deposit guide.
