@@ -188,6 +188,21 @@ class HelpTextsSayShorthandForms(unittest.TestCase):
             self.assertNotIn('"مثال: 5000000', src)
             self.assertNotIn("مبلغ کوتاه: 10م", src)
 
+    def test_bank_guide_has_no_added_amount_explanation(self):
+        # Saeed 2026-12-22 02:45: «این توضیح اضافه ای که تو راهنما
+        # بانک کردی پاک کن» — the added short-amount explanation
+        # is gone from the deposit guide and the rules bank
+        # section; the withdraw panel keeps its own line.
+        guide = services.deposit_guide_text()
+        self.assertNotIn("(مبلغ کوتاه", guide)
+        self.assertNotIn("(برای مثال:", guide)
+        bank_rules = services.RULES_TEXT.split("🏦 بانک")[1] \
+            .split("💸 انتقال")[0]
+        self.assertNotIn("مبلغ برداشت رو کوتاه", bank_rules)
+        self.assertIn("مبلغ رو کوتاه هم می‌تونی بنویسی",
+                      services.withdraw_text("100030009000", 0,
+                                             "250000"))
+
     def test_other_amount_texts_explain_forms(self):
         self.assert_forms(services.AMOUNT_PROMPT)
         self.assert_forms(services.transfer_usage_text())
