@@ -48,7 +48,7 @@ class RulesRefresh(unittest.TestCase):
         self.assertIn("🔒 قوانین گروه", SERVICES)
         self.assertIn("شارژ جعلی = بن", SERVICES)
         self.assertNotIn("قفل‌های گروه", SERVICES)
-        self.assertIn("کمتر از مبلغ واریز نکنید", SERVICES)
+        self.assertIn("کمتر از این مبلغ واریز نکنید", SERVICES)
 
 
 if __name__ == "__main__":

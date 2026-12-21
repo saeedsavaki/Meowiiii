@@ -196,7 +196,7 @@ class HelpTextsSayShorthandForms(unittest.TestCase):
         # panel keeps its own line.
         guide = services.deposit_guide_text()
         self.assertIn("3️⃣ مبلغ و شماره حساب واسطه رو با هم بفرست. "
-                      "مثال:\n5m ", guide)
+                      "برای مثال:\n5m ", guide)
         self.assertIn("ثبت تراکنش 5m تا ادمین بررسی کنه.", guide)
         self.assertNotIn("10b", guide)
         self.assertNotIn("\u200f", guide)
