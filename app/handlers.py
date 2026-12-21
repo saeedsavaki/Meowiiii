@@ -305,9 +305,7 @@ def _btn(text: str, callback_data: str, style: str | None = None,
     2026-12-14: «دکمه های پنل یه رنگ نباشن»), red only for
     back/cancel/delete/ban/close. An explicit
     style always wins; style='default' sends NO style at all
-    (Telegram's plain glass look — Saeed 2026-12-22: the bank
-    withdraw button rendered red on his client with 'primary',
-    «دکمه برداشت قرمز شده همینطور باید باشه ساده»). Old Telegram clients (before 2026-02-09)
+    (Telegram's plain glass look). Old Telegram clients (before 2026-02-09)
     ignore style and show the default button — it still works.
     ``emoji`` is a concept name from config.premium_emoji_id
     ('wheel', 'fire', 'crown', 'money', 'swords', 'coin', ...). When
@@ -1888,12 +1886,14 @@ async def balance_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
 def _bank_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
-        # Saeed 2026-12-22: deposit/withdraw premium stickers are
-        # ➕ (plus) and ➖ (line), the picks he sent for the bank.
-        # Withdraw stays plain/default: 'primary' rendered red on
-        # his client («دکمه برداشت قرمز شده همینطور باید باشه ساده»).
+        # Saeed 2026-12-22: deposit gets the premium ➕ (plus) he
+        # sent; withdraw keeps the blue 'primary' colour with a
+        # PLAIN unicode ➖ — not the red premium line sticker and
+        # not a colourless button («منفی ساده باشه همین، ن بری
+        # دکمه رو بدون رنگ بکنی»). emoji="" stops _btn inferring
+        # the premium 'line' icon from the label.
         [_btn("➕ واریز", "bank:deposit", style="success", emoji="plus"),
-         _btn("➖ برداشت", "bank:withdraw", style="default", emoji="line")],
+         _btn("➖ برداشت", "bank:withdraw", style="primary", emoji="")],
         [_btn("🏦 تغییر شماره حساب", "bank:change_account", style="primary")],
         # Saeed 2026-12-18: no copy-intermediary button on the main
         # bank panel — it stays only in the deposit guide.
