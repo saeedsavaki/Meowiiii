@@ -55,7 +55,7 @@ class BackupSendToOwner(unittest.IsolatedAsyncioTestCase):
         self.bot.send_message.assert_awaited_once()
         kwargs = self.bot.send_message.await_args.kwargs
         self.assertEqual(kwargs["chat_id"], OWNER)
-        self.assertIn("۵۰ مگابایت", kwargs["text"])
+        self.assertIn("50 مگابایت", kwargs["text"])
         self.assertTrue(self.path.exists())
 
     async def test_send_failure_warns_owner_and_never_raises(self):

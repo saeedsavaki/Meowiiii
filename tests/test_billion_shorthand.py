@@ -133,10 +133,12 @@ class WithdrawAccepts1b(unittest.IsolatedAsyncioTestCase):
 
 @unittest.skipUnless(HAS_DEPS, "telegram/asyncpg not installed")
 class HelpTextsSayShorthandForms(unittest.TestCase):
-    # Saeed 2026-12-22 01:40: «برای توضیحات ها جاهایی که توضیحات
-    # دارن بنویس 10م 10m، 1b، ۱۰م رو هم اضافه کن» — every amount
-    # explanation shows 10م / 10m / 1b / ۱۰م.
-    FORMS = ("10م", "10m", "1b", "۱۰م")
+    # Saeed 2026-12-22 01:47: «هیچ جای بات عدد فارسی نباشه و برای
+    # میلیون و میلیارد توضیحات نزار هیچ جا» — amount examples are
+    # just the forms 10م / 10m / 1b, no «یعنی میلیون/میلیارد», and
+    # no Persian digits anywhere in user-visible text. Premium
+    # keycap stickers (1️⃣ 2️⃣) stay as they are.
+    FORMS = ("10م", "10m", "1b")
 
     def assert_forms(self, txt):
         for form in self.FORMS:
@@ -145,7 +147,7 @@ class HelpTextsSayShorthandForms(unittest.TestCase):
     def test_withdraw_panel_explains_forms(self):
         txt = services.withdraw_text("100030009000", 0, "250000")
         self.assert_forms(txt)
-        self.assertIn("1b یعنی ۱ میلیارد", txt)
+        self.assertNotIn("یعنی", txt.split("مبلغ رو کوتاه")[1])
 
     def test_other_amount_texts_explain_forms(self):
         self.assert_forms(services.AMOUNT_PROMPT)
@@ -154,11 +156,11 @@ class HelpTextsSayShorthandForms(unittest.TestCase):
         self.assert_forms(services.RULES_TEXT)
         self.assert_forms(handlers._mini_game_text("dice"))
         # error messages / guides in handlers source
-        for needle in ("قمار 10م", "قمار 10m", "قمار ۱۰م", "قمار 1b",
+        for needle in ("قمار 10م", "قمار 10m", "قمار 1b",
                        "انتقال میو پوینت 1b", "ثبت تراکنش 1b",
                        "اصلاح موجودی +1b",
                        "مبلغ برداشت رو درست بفرست، مثلاً 5000000 یا "
-                       "10م یا 10m یا ۱۰م یا 1b"):
+                       "10م یا 10m یا 1b"):
             self.assertIn(needle, HANDLERS, needle)
 
     def test_every_amount_retry_explains_forms(self):
@@ -170,13 +172,48 @@ class HelpTextsSayShorthandForms(unittest.TestCase):
                        "{AMOUNT_HINT}",
                        "یه مبلغ بالاتر در جواب همین پنل بفرست 👇\\n"
                        "{AMOUNT_HINT}",
-                       "ثبت تراکنش ۱۰م یا ثبت تراکنش 1b",
+                       "ثبت تراکنش 1b",
                        "حداقل واریز",
                        "حداقل انتقال"):
             self.assertIn(needle, HANDLERS, needle)
         # both withdrawal insufficient-balance retries
         self.assertEqual(HANDLERS.count(
             "یه مبلغ کمتر در جواب همین پنل بفرست 👇\\n{AMOUNT_HINT}"), 2)
+
+
+    def test_no_persian_digits_or_million_billion_explaining(self):
+        import re
+        texts = {
+            "withdraw": services.withdraw_text("100030009000", 0,
+                                               "250000"),
+            "rules": services.RULES_TEXT,
+            "menu": services.MENU_TEXT,
+            "amount_prompt": services.AMOUNT_PROMPT,
+            "transfer": services.transfer_usage_text(),
+            "deposit_guide": services.deposit_guide_text(),
+            "mini_game": handlers._mini_game_text("dice"),
+            "amount_hint": handlers.AMOUNT_HINT,
+            "min_entry": handlers._min_entry_text(),
+            "mode_2": services.mode_label("2"),
+            "mode_2v2": services.mode_label("2v2"),
+        }
+        for name, txt in texts.items():
+            self.assertIsNone(re.search(r"[۰-۹٪٬]", txt),
+                              f"{name}: {txt!r}")
+            self.assertNotRegex(txt, r"یعنی\s*[0-9۰-۹]*\s*(میلیون|میلیارد)",
+                                name)
+        for src in (HANDLERS, SERVICES):
+            self.assertNotIn("یعنی ۱۰ میلیون", src)
+            self.assertNotIn("یعنی ۱ میلیارد", src)
+        # team buttons / labels are Latin digits now
+        for needle in ("🔥 تیم 1", "🔥 تیم 2", "تیمی 2 به 2",
+                       "دوئل | 2 تا 3 نفر", "حداکثر 5 تلاش",
+                       "حداقل مبلغ شرط: 5,000,000",
+                       "حداقل 1 سکه، کارمزد 10%"):
+            self.assertIn(needle, HANDLERS + SERVICES, needle)
+        # parser still accepts Persian-digit input
+        self.assertEqual(handlers._parse_coin_amount("۱۰م"),
+                         10_000_000)
 
 
 if __name__ == "__main__":
