@@ -4288,14 +4288,53 @@ async def _private_password_reply(update, context) -> bool:
 
 
 _LINK_RE = re.compile(
-    r"(https?://|www\.|t\.me/|telegram\.me/|@[A-Za-z][A-Za-z0-9_]{4,})",
+    r"(https?://|www\.|t\.me/|telegram\.me/)",
     re.IGNORECASE)
 
 
+def _allowed_telegram_link_re(username: str) -> re.Pattern:
+    return re.compile(
+        r"(?<![A-Za-z0-9_.\-])"
+        r"(?:https?://)?(?:www\.)?(?:t\.me|telegram\.me)/"
+        + re.escape(username)
+        + r"(?=$|[\s/?#.,;:!?)\]}>\"'،؛؟])"
+        r"/?(?:\?[^\s]*)?(?:#[^\s]*)?",
+        re.IGNORECASE)
+
+
+def _has_disallowed_link(text: str, chat_username: str | None) -> bool:
+    """True if text contains a link other than an allowed one.
+
+    Saeed, 2026-12-22 04:08-04:10 Tehran: «یوزرنیم گروه خودمون
+    مجازه که بفرستن تو گروه», «اگه به صورت لینک هم بود واسه
+    گپ خودم بود تو گروه فرستادن پاک نشه», and «این هم مجاز
+    باشه لینکش @Savakimiopoit», then corrected at 04:11:
+    «نه پاک بشه، https://t.me/themiopoint این پاک نشه».
+    The group's exemption is derived from the username of
+    the chat the message arrived in; @themiopoint is the one
+    named extra. For both,
+    t.me/<username> and telegram.me/<username> are allowed
+    with or without https://, www., a trailing slash, or
+    query parameters. Any other link — including one mixed
+    into the same message — still counts. A chat without a
+    username keeps the previous behaviour for its own link."""
+    allowed_usernames = ["themiopoint"]
+    if chat_username and re.fullmatch(
+            r"[A-Za-z][A-Za-z0-9_]{4,}", chat_username):
+        allowed_usernames.append(chat_username)
+    for username in allowed_usernames:
+        text = _allowed_telegram_link_re(username).sub("", text)
+    return bool(_LINK_RE.search(text))
+
+
 async def _anti_spam(update, context) -> bool:
-    """ضداسپم (Saeed, 2026-12-14): non-admin links in the allowed
-    group are deleted with a brief warning. Admins/owner exempt;
-    bot commands (no links) never match."""
+    """ضداسپم (Saeed, 2026-12-14; username/id and allowed-link
+    boundary 2026-12-22): non-admin links in the allowed
+    group are deleted with a brief warning. A plain @username
+    or numeric id is not a link and stays, and neither is a
+    t.me/telegram.me link to this group's own username or
+    @themiopoint. Admins/owner exempt; bot commands (no
+    links) never match."""
     msg = update.message
     if msg is None or not msg.text or msg.from_user is None \
             or msg.from_user.is_bot:
@@ -4305,7 +4344,8 @@ async def _anti_spam(update, context) -> bool:
         return False
     if settings.allowed_chat_id and int(chat.id) != settings.allowed_chat_id:
         return False
-    if not _LINK_RE.search(msg.text):
+    if not _has_disallowed_link(msg.text,
+                                getattr(chat, "username", None)):
         return False
     if await _is_admin(int(msg.from_user.id)):
         return False
