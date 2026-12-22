@@ -419,7 +419,7 @@ def transfer_done_text(recipient_name: str, amount: int, fee: int,
         f"🧾 کارمزد ({settings.transfer_fee_percent}%): {fmt(fee)} میوپوینت\n"
         f"💸 مجموع کسر از حسابت: {fmt(total)} میوپوینت\n"
         "➖➖➖➖➖➖➖➖➖➖\n"
-        f"حساب جدیدت: 💰 {fmt(new_balance)}"
+        f"موجودی جدیدت: 💰 {fmt(new_balance)}"
     ), [(recipient_name, recipient_id)])
 
 

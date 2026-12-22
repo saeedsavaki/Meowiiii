@@ -92,6 +92,12 @@ class MentionNames(unittest.TestCase):
             self.assertTrue(ents, text)
             self.assertEqual(ents[0].user.id, 11)
             self.assertEqual(covered(text, ents)[0], "TAHA")
+        # Saeed 2026-12-22: transfer panel says «موجودی جدیدت»,
+        # not «حساب جدیدت».
+        done = services.transfer_done_text("TAHA", 10, 1, 11, 5,
+                                           recipient_id=11)
+        self.assertIn("موجودی جدیدت:", done)
+        self.assertNotIn("حساب جدیدت", done)
         top = services.admin_top_text(ROWS)
         self.assertEqual(covered(top, mention_entities(top)),
                          ["TAHA_Samy", "سعید"])
