@@ -8,11 +8,13 @@ then 04:08-04:10: «یوزرنیم گروه خودمون مجازه که بفر�
 corrected 04:11: «نه پاک بشه، https://t.me/themiopoint
 این پاک نشه», then 04:13: «لینک پیام های گپم رو مثلا
 ممبرا کپی میکنن میفرستن واسه کسی تو گروه اونا هم پاک
-نشن». The anti-spam regex used to treat every
+نشن», and 04:15: «لینک پیام های چنلی که بهت دادم هم
+پاک نشه». The anti-spam regex used to treat every
 @username as a link. Boundary now: @username / numeric id
 alone is allowed, and so is a t.me/telegram.me link to
 the username of the chat itself, a message in that chat,
-or @themiopoint; a link to @Savakimiopoit is deleted.
+@themiopoint, or a message there; a link to
+@Savakimiopoit is deleted.
 Any other actual link
 (https://,
 www., t.me/, telegram.me/) from a non-admin is still
@@ -110,7 +112,16 @@ class AntiSpamUsername(unittest.IsolatedAsyncioTestCase):
                      "http://www.telegram.me/themiopoint/",
                      "www.t.me/TheMioPoint?start=abc",
                      "لینک: https://t.me/THEMIOPOINT/?x=1#y",
-                     "@themiopoint t.me/themiopoint"):
+                     "@themiopoint t.me/themiopoint",
+                     "t.me/themiopoint/123",
+                     "telegram.me/themiopoint/123",
+                     "https://t.me/themiopoint/123",
+                     "http://www.telegram.me/themiopoint/123/",
+                     "www.t.me/TheMioPoint/123?comment=456",
+                     "https://t.me/THEMIOPOINT/123?thread=456",
+                     "https://t.me/themiopoint/123/?comment=456#x",
+                     "این پیام چنل رو ببین: https://t.me/themiopoint/123",
+                     "(https://t.me/themiopoint/123)"):
             handled, msg, context = await self._run(text)
             self.assertFalse(handled, text)
             msg.delete.assert_not_awaited()
@@ -119,6 +130,11 @@ class AntiSpamUsername(unittest.IsolatedAsyncioTestCase):
     async def test_themiopoint_mixed_similar_and_savakimiopoit_deleted(self):
         for text in ("t.me/themiopoint t.me/somechannel",
                      "https://t.me/themiopoint https://example.com",
+                     "t.me/themiopoint/123 t.me/somechannel/456",
+                     "https://t.me/themiopoint/123 https://example.com",
+                     # A non-numeric path is not a message id.
+                     "t.me/themiopoint/abc",
+                     "t.me/themiopoint/123abc",
                      # A different username that merely starts
                      # with the allowed one is not exempt.
                      "t.me/themiopoint2",
@@ -168,8 +184,9 @@ class AntiSpamUsername(unittest.IsolatedAsyncioTestCase):
     def test_rules_match_new_boundary(self):
         self.assertIn(
             "🔢 لینک تبلیغاتی برای غیرادمین حذف می‌شه؛ "
-            "یوزرنیم یا آیدی ساده، لینک گروه و پیام‌های خودمون و لینک "
-            "\u200fthemiopoint آزاده و کاربر بن‌شده از همه "
+            "یوزرنیم یا آیدی ساده، لینک گروه و پیام‌های خودمون و "
+            "لینک و پیام‌های \u200fthemiopoint آزاده و کاربر "
+            "بن‌شده از همه "
             "امکانات کازینو محرومه.\n",
             services.RULES_TEXT)
         self.assertNotIn("لینک و آیدی تبلیغاتی", services.RULES_TEXT)

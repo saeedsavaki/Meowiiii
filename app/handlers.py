@@ -4318,18 +4318,20 @@ def _has_disallowed_link(text: str, chat_username: str | None) -> bool:
     «نه پاک بشه، https://t.me/themiopoint این پاک نشه».
     At 04:13 he added message links of his own group:
     «لینک پیام های گپم رو مثلا ممبرا کپی میکنن میفرستن
-    واسه کسی تو گروه اونا هم پاک نشن». The group's
+    واسه کسی تو گروه اونا هم پاک نشن», and at 04:15
+    message links of that channel too: «لینک پیام های
+    چنلی که بهت دادم هم پاک نشه». The group's
     exemption is derived from the username of the chat the
     message arrived in; @themiopoint is the one named extra.
     For both, t.me/<username> and telegram.me/<username>
     are allowed with or without https://, www., a trailing
-    slash, or query parameters. For this group only, a
-    numeric message id may follow the username, as in
+    slash, or query parameters. For both, a numeric
+    message id may follow the username, as in
     t.me/<username>/123?comment=456. Any other link —
     including one mixed into the same message — still
     counts. A chat without a username keeps the previous
     behaviour for its own link."""
-    allowed = [("themiopoint", False)]
+    allowed = [("themiopoint", True)]
     if chat_username and re.fullmatch(
             r"[A-Za-z][A-Za-z0-9_]{4,}", chat_username):
         allowed.append((chat_username, True))
@@ -4345,7 +4347,8 @@ async def _anti_spam(update, context) -> bool:
     group are deleted with a brief warning. A plain @username
     or numeric id is not a link and stays, and neither is a
     t.me/telegram.me link to this group's own username, a
-    message in this group, or @themiopoint. Admins/owner
+    message in this group, @themiopoint, or a message
+    there. Admins/owner
     exempt; bot commands (no
     links) never match."""
     msg = update.message
