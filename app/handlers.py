@@ -4292,13 +4292,19 @@ _LINK_RE = re.compile(
     re.IGNORECASE)
 
 
-def _allowed_telegram_link_re(username: str) -> re.Pattern:
+def _allowed_telegram_link_re(
+        username: str, allow_message_id: bool = False) -> re.Pattern:
+    # A message link is /<username>/<numeric message id>. The
+    # boundary after the optional id matters: /<username>/abc
+    # and /<username>/123abc are not message links of ours.
+    message_id = r"(?:/[0-9]+)?" if allow_message_id else ""
     return re.compile(
         r"(?<![A-Za-z0-9_.\-])"
         r"(?:https?://)?(?:www\.)?(?:t\.me|telegram\.me)/"
         + re.escape(username)
-        + r"(?=$|[\s/?#.,;:!?)\]}>\"'،؛؟])"
-        r"/?(?:\?[^\s]*)?(?:#[^\s]*)?",
+        + message_id
+        + r"/?(?=$|[\s?#.,;:!?)\]}>\"'،؛؟])"
+        r"(?:\?[^\s]*)?(?:#[^\s]*)?",
         re.IGNORECASE)
 
 
@@ -4310,20 +4316,26 @@ def _has_disallowed_link(text: str, chat_username: str | None) -> bool:
     گپ خودم بود تو گروه فرستادن پاک نشه», and «این هم مجاز
     باشه لینکش @Savakimiopoit», then corrected at 04:11:
     «نه پاک بشه، https://t.me/themiopoint این پاک نشه».
-    The group's exemption is derived from the username of
-    the chat the message arrived in; @themiopoint is the one
-    named extra. For both,
-    t.me/<username> and telegram.me/<username> are allowed
-    with or without https://, www., a trailing slash, or
-    query parameters. Any other link — including one mixed
-    into the same message — still counts. A chat without a
-    username keeps the previous behaviour for its own link."""
-    allowed_usernames = ["themiopoint"]
+    At 04:13 he added message links of his own group:
+    «لینک پیام های گپم رو مثلا ممبرا کپی میکنن میفرستن
+    واسه کسی تو گروه اونا هم پاک نشن». The group's
+    exemption is derived from the username of the chat the
+    message arrived in; @themiopoint is the one named extra.
+    For both, t.me/<username> and telegram.me/<username>
+    are allowed with or without https://, www., a trailing
+    slash, or query parameters. For this group only, a
+    numeric message id may follow the username, as in
+    t.me/<username>/123?comment=456. Any other link —
+    including one mixed into the same message — still
+    counts. A chat without a username keeps the previous
+    behaviour for its own link."""
+    allowed = [("themiopoint", False)]
     if chat_username and re.fullmatch(
             r"[A-Za-z][A-Za-z0-9_]{4,}", chat_username):
-        allowed_usernames.append(chat_username)
-    for username in allowed_usernames:
-        text = _allowed_telegram_link_re(username).sub("", text)
+        allowed.append((chat_username, True))
+    for username, allow_message_id in allowed:
+        text = _allowed_telegram_link_re(
+            username, allow_message_id).sub("", text)
     return bool(_LINK_RE.search(text))
 
 
@@ -4332,8 +4344,9 @@ async def _anti_spam(update, context) -> bool:
     boundary 2026-12-22): non-admin links in the allowed
     group are deleted with a brief warning. A plain @username
     or numeric id is not a link and stays, and neither is a
-    t.me/telegram.me link to this group's own username or
-    @themiopoint. Admins/owner exempt; bot commands (no
+    t.me/telegram.me link to this group's own username, a
+    message in this group, or @themiopoint. Admins/owner
+    exempt; bot commands (no
     links) never match."""
     msg = update.message
     if msg is None or not msg.text or msg.from_user is None \

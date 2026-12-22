@@ -6,11 +6,14 @@ then 04:08-04:10: «یوزرنیم گروه خودمون مجازه که بفر�
 «اگه به صورت لینک هم بود واسه گپ خودم بود تو گروه فرستادن
 پاک نشه», and «این هم مجاز باشه لینکش @Savakimiopoit»,
 corrected 04:11: «نه پاک بشه، https://t.me/themiopoint
-این پاک نشه». The anti-spam regex used to treat every
+این پاک نشه», then 04:13: «لینک پیام های گپم رو مثلا
+ممبرا کپی میکنن میفرستن واسه کسی تو گروه اونا هم پاک
+نشن». The anti-spam regex used to treat every
 @username as a link. Boundary now: @username / numeric id
 alone is allowed, and so is a t.me/telegram.me link to
-the username of the chat itself or @themiopoint; a link
-to @Savakimiopoit is deleted. Any other actual link
+the username of the chat itself, a message in that chat,
+or @themiopoint; a link to @Savakimiopoit is deleted.
+Any other actual link
 (https://,
 www., t.me/, telegram.me/) from a non-admin is still
 deleted, and the rules say so.
@@ -85,6 +88,21 @@ class AntiSpamUsername(unittest.IsolatedAsyncioTestCase):
             msg.delete.assert_not_awaited()
             context.bot.send_message.assert_not_awaited()
 
+    async def test_own_group_message_link_stays(self):
+        for text in ("t.me/MeowieGroup/123",
+                     "telegram.me/MeowieGroup/123",
+                     "https://t.me/MeowieGroup/123",
+                     "http://www.telegram.me/MeowieGroup/123/",
+                     "www.t.me/meowiegroup/123?comment=456",
+                     "https://t.me/MeowieGroup/123?thread=456",
+                     "https://t.me/MeowieGroup/123/?comment=456#x",
+                     "این پیام رو ببین: https://t.me/MeowieGroup/123",
+                     "(https://t.me/MeowieGroup/123)"):
+            handled, msg, context = await self._run(text)
+            self.assertFalse(handled, text)
+            msg.delete.assert_not_awaited()
+            context.bot.send_message.assert_not_awaited()
+
     async def test_themiopoint_link_stays(self):
         for text in ("t.me/themiopoint",
                      "telegram.me/themiopoint",
@@ -118,26 +136,39 @@ class AntiSpamUsername(unittest.IsolatedAsyncioTestCase):
     async def test_own_group_link_mixed_with_other_link_deleted(self):
         for text in ("t.me/MeowieGroup t.me/somechannel",
                      "https://t.me/MeowieGroup https://example.com",
+                     # A message link of another group/channel
+                     # is still another link.
+                     "t.me/somechannel/123",
+                     "https://telegram.me/somechannel/123?comment=456",
+                     # Our message link mixed with another
+                     # link is deleted because of the other.
+                     "t.me/MeowieGroup/123 t.me/somechannel/456",
+                     "https://t.me/MeowieGroup/123 https://example.com",
                      # A different username that merely starts
                      # with the group's username is not ours.
                      "t.me/MeowieGroup2",
-                     "t.me/MeowieGroup_extra"):
+                     "t.me/MeowieGroup_extra",
+                     "t.me/MeowieGroup2/123",
+                     # A non-numeric path is not a message id.
+                     "t.me/MeowieGroup/abc",
+                     "t.me/MeowieGroup/123abc"):
             handled, msg, context = await self._run(text)
             self.assertTrue(handled, text)
             msg.delete.assert_awaited_once()
             context.bot.send_message.assert_awaited_once()
 
     async def test_no_chat_username_keeps_previous_behaviour(self):
-        handled, msg, context = await self._run(
-            "t.me/MeowieGroup", chat_username=None)
-        self.assertTrue(handled)
-        msg.delete.assert_awaited_once()
-        context.bot.send_message.assert_awaited_once()
+        for text in ("t.me/MeowieGroup", "t.me/MeowieGroup/123"):
+            handled, msg, context = await self._run(
+                text, chat_username=None)
+            self.assertTrue(handled, text)
+            msg.delete.assert_awaited_once()
+            context.bot.send_message.assert_awaited_once()
 
     def test_rules_match_new_boundary(self):
         self.assertIn(
             "🔢 لینک تبلیغاتی برای غیرادمین حذف می‌شه؛ "
-            "یوزرنیم یا آیدی ساده، لینک گروه خودمون و لینک "
+            "یوزرنیم یا آیدی ساده، لینک گروه و پیام‌های خودمون و لینک "
             "\u200fthemiopoint آزاده و کاربر بن‌شده از همه "
             "امکانات کازینو محرومه.\n",
             services.RULES_TEXT)
