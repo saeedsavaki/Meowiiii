@@ -183,11 +183,8 @@ class AntiSpamUsername(unittest.IsolatedAsyncioTestCase):
 
     def test_rules_match_new_boundary(self):
         self.assertIn(
-            "🔢 لینک تبلیغاتی برای غیرادمین حذف می‌شه؛ "
-            "یوزرنیم یا آیدی ساده، لینک گروه و پیام‌های خودمون و "
-            "لینک و پیام‌های \u200fthemiopoint آزاده و کاربر "
-            "بن‌شده از همه "
-            "امکانات کازینو محرومه.\n",
+            "🔢 لینک تبلیغاتی برای غیرادمین حذف می‌شه و "
+            "کاربر بن‌شده از همه امکانات کازینو محرومه.\n",
             services.RULES_TEXT)
         self.assertNotIn("لینک و آیدی تبلیغاتی", services.RULES_TEXT)
         # No sticker added: rules stay within Telegram's cap.
