@@ -1876,7 +1876,7 @@ async def balance_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     if user is None or update.message is None:
         return
     keyboard = InlineKeyboardMarkup([[
-        _btn(f"🪙 {fmt(int(user['balance']))} میو پوینت", "noop", style="success", emoji="coin")
+        _btn(f"🪙 {fmt(int(user['balance']))} میو پوینت", "noop", style="success", emoji="balance")
     ]])
     await update.message.reply_text(
         "💰 موجودی حسابت:", reply_markup=keyboard, entities=_ents("💰 موجودی حسابت:"))
@@ -1894,7 +1894,12 @@ def _bank_keyboard() -> InlineKeyboardMarkup:
         # so the minus cannot render behind the word.
         [_btn("➕ واریز", "bank:deposit", style="success", emoji="plus"),
          _btn("برداشت", "bank:withdraw", style="danger", emoji="line")],
-        [_btn("🏦 تغییر شماره حساب", "bank:change_account", style="primary")],
+        # Saeed 2026-12-24: change-account button icon is the card
+        # premium emoji 5888625992196431593 (config emoji_card);
+        # 💳 in the label is the plain fallback, stripped when the
+        # premium icon attaches.
+        [_btn("💳 تغییر شماره حساب", "bank:change_account",
+              style="primary", emoji="card")],
         # Saeed 2026-12-18: no copy-intermediary button on the main
         # bank panel — it stays only in the deposit guide.
         [_btn("⬅️ برگرد", "bank:back")],

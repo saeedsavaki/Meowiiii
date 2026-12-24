@@ -654,7 +654,11 @@ def admin_bans_text(rows: list[dict]) -> str:
 LEADERBOARD_TEXT = (
     "🏆 لیدربرد کازینو\n"
     "➖➖➖➖➖➖➖➖➖➖\n"
-    "کدوم لیدربرد رو می‌خوای ببینی میوخل؟"
+    # Saeed 2026-12-24: premium ❗ (5818716826699307883, the
+    # existing emoji_exclaim) before «کدوم لیدربرد», and premium
+    # 👇 (5872846501394260078, the existing emoji_down) after the
+    # «؟» beside «میوخل».
+    "❗ کدوم لیدربرد رو می‌خوای ببینی میوخل؟ 👇"
 )
 
 

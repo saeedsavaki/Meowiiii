@@ -184,9 +184,16 @@ class Settings:
     # (emoji_diamond removed 2026-12-14: coin replaced diamond everywhere.)
     emoji_fire: str = os.getenv("EMOJI_FIRE", "5424972470023104089")
     emoji_crown: str = os.getenv("EMOJI_CROWN", "5837050654811496370")
-    # Saeed 2026-12-22 sent this premium sticker as the money
-    # sticker for every money spot (replaces 5395490830955851404).
-    emoji_money: str = os.getenv("EMOJI_MONEY", "5990020519263477551")
+    # Saeid 2026-12-24 sent this premium sticker for the money
+    # (پول) spots only — «فقط پول‌ها» (💰/💸/💲, replaces
+    # 5990020519263477551). Coin 🪙 keeps emoji_coin and the
+    # balance (موجودی) spots keep emoji_balance below.
+    emoji_money: str = os.getenv("EMOJI_MONEY", "5823592920250327036")
+    # Saeed 2026-12-24: this premium sticker ONLY for the balance
+    # (موجودی) spots — «فقط موجودی‌ها»; deposit/charge and every
+    # other money/coin spot keeps emoji_money / emoji_coin.
+    emoji_balance: str = os.getenv(
+        "EMOJI_BALANCE", "5823445637231814311")
     emoji_swords: str = os.getenv("EMOJI_SWORDS", "5960625586995994541")
     # Coin 🪙 everywhere (buttons + texts, replacing the diamond).
     # Saeed 2026-12-14: «گفتم سکه میویی رو بزار» — the MeowieQ coin

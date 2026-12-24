@@ -21,6 +21,8 @@ can never produce an offset Telegram rejects.
 """
 from __future__ import annotations
 
+import re
+
 from telegram import MessageEntity
 
 from .config import premium_emoji_id
@@ -349,6 +351,10 @@ _RULES_CAT_STANDING: tuple[tuple[str, str, str], ...] = (
     ("🐱", " بازی کنین و لذت ببرین", "cat_standing"),
 )
 
+# «موجودی حسابت: 💰 …» / «موجودی جدیدت: 💰 …» — the balance
+# emoji after the label (the before-label form is «💰 موجودی…»).
+_BALANCE_PREFIX = re.compile(r"موجودی[^\n:]*:\s*$")
+
 
 def premium_entities(text: str) -> list[MessageEntity]:
     """Custom-emoji entities for ``text`` (``[]`` when none apply).
@@ -408,6 +414,23 @@ def premium_entities(text: str) -> list[MessageEntity]:
                 guide_hit = True
                 break
         if guide_hit:
+            continue
+        # Saeed 2026-12-24: balance (موجودی) spots only get his
+        # balance sticker («فقط موجودی‌ها») — 💰/🪙 right before
+        # «موجودی…» or right after «موجودی …:». Deposit, charge
+        # and every other money/coin spot keeps the generic map.
+        if text[i] in "💰🪙" and (
+                text.startswith(" موجودی", i + 1)
+                or _BALANCE_PREFIX.search(text[:i])):
+            emoji_id = premium_emoji_id("balance")
+            if emoji_id is not None:
+                tagged.append(("balance", MessageEntity(
+                    type="custom_emoji",
+                    offset=utf16_offsets[i],
+                    length=_utf16_len(text[i]),
+                    custom_emoji_id=emoji_id,
+                )))
+            i += 1
             continue
         for emoji, concept in _MAP:
             if text.startswith(emoji, i):
