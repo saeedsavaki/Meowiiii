@@ -307,10 +307,10 @@ def deposit_guide_text() -> str:
         "«تراکنش موفقیت آمیز بود» بیاد.\n"
         "5️⃣ دوباره توی گروه بنویس: بانک میویی و روی دکمه "
         "«تراکنش های اخیر» بزن.\n"
-        "6️⃣ پنل تراکنش‌های اخیر بات Meowie رو توی همین گروه "
+        "6️⃣ پنل تراکنش‌های اخیر بات Meowie (میویی) رو توی همین گروه "
         "فوروارد کن؛ خودکار خونده و درجا شارژ می‌شی.\n\n"
         "❗ کارت‌به‌کارت رو فقط از حساب ثبت شده ات انجام بده.\n"
-        "❗ اگه شارژ نشدی، روی پنلی که فوروارد زدی تو گروه ریپلای بزن و بنویس، برای مثال: "
+        "❗ اگه شارژ نشدی، روی همون پنل تراکنش‌های اخیر که فوروارد زدی تو گروه ریپلای بزن و بنویس، برای مثال: "
         "ثبت تراکنش 5m تا ادمین بررسی کنه."
     )
 
@@ -327,8 +327,8 @@ def bank_text(bank_account: str | None = None,
     return (
         "🏦 بانک کازینو\n"
         "➖➖➖➖➖➖➖➖➖➖\n"
-        f"💳 شماره حسابت: {account}\n"
-        f"💰 موجودی حسابت: {bal} میو پوینت"
+        f"💳 شماره حساب: {account}\n"
+        f"💰 موجودی شما: {bal} میو پوینت"
     )
 
 def withdraw_text(bank_account: str | None = None,
@@ -369,7 +369,7 @@ REGISTER_TX_TEXT = (
 # he sent, not the MeowieQ keycaps used for the steps above — see
 # premium.py guide_keycap*).
 CHANGE_ACCOUNT_GUIDE_TEXT = (
-    "🏦 راهنمای تغییر حساب بانک میویی 🐱\n\n"
+    "🏦 راهنمای تغییر حساب بانک کازینو\n\n"
     "1️⃣ داخل همین گروه بنویس: بانک میویی\n"
     "2️⃣ روی پنل «بانک میویی» که ربات می‌فرسته ریپلای بزن.\n"
     "3️⃣ یکی از این دستورها رو بفرست:\n"
@@ -664,7 +664,9 @@ LEADERBOARD_TEXT = (
 
 def _lb_lines(title: str, rows: list[dict], value,
               me: dict | None = None, me_value=None,
-              me_empty: str | None = None) -> str:
+              me_empty: str | None = None,
+              titles: list[str] | None = None,
+              subtitle: str | None = None) -> str:
     """Shared top-5 renderer for all 4 leaderboard categories.
 
     Saeed, 2026-12-17: 5 people only, rank titles exactly as in the
@@ -687,11 +689,15 @@ def _lb_lines(title: str, rows: list[dict], value,
     the layout for everyone else.
     """
     rlm, fsi, pdi = "\u200f", "\u2068", "\u2069"
-    lines = [title, "➖➖➖➖➖➖➖➖➖➖", ""]
+    lines = [title, "➖➖➖➖➖➖➖➖➖➖"]
+    if subtitle:
+        lines.append(subtitle)
+    lines.append("")
     if not rows:
         lines.append("— هنوز کسی نیست —")
-    titles = ["سلطان میوخل‌های کازینو", "پنجول‌طلایی میز",
-              "میوخل همیشه‌بیدار", "پیشی شب‌زنده‌دار", "بچه‌پیشی میزنشین"]
+    if titles is None:
+        titles = ["سلطان میوخل‌های کازینو", "پنجول‌طلایی میز",
+                  "میوخل همیشه‌بیدار", "پیشی شب‌زنده‌دار", "بچه‌پیشی میزنشین"]
     ranks = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣"]
     mentions = []
     for i, r in enumerate(rows[:5]):
@@ -718,13 +724,13 @@ def _lb_lines(title: str, rows: list[dict], value,
         # not a rank.
         if me.get("rank") and not (me_empty and int(me["value"]) == 0):
             lines.append(
-                f"{rlm}👤 رتبه شما : {fmt(int(me['rank']))} "
+                f"{rlm}✨ رتبه شما : {fmt(int(me['rank']))} "
                 f"({me_value(int(me['value']))})"
             )
         elif me_empty:
             lines.append(f"{rlm}{me_empty}")
         else:
-            lines.append(f"{rlm}👤 رتبه شما : — (هنوز رکوردی نداری)")
+            lines.append(f"{rlm}✨ رتبه شما : — (هنوز رکوردی نداری)")
     return MentionText("\n".join(lines), mentions)
 
 
@@ -736,24 +742,28 @@ def leaderboard_winners_text(rows: list[dict], me: dict | None = None) -> str:
     not by total amount won; رتبه شما value is in برد too.
     """
     return _lb_lines(
-        "🏆 شکارچی‌های برد 👑",
+        "🏆 لیدربرد پیشی‌های میویی",
         rows,
         lambda r: f"🏆 شکار برد : {fmt(int(r['wins']))} برد",
         me=me, me_value=lambda v: f"{fmt(v)} برد",
+        titles=["شاه‌پنجول شانس", "پیشی افسانه‌ای", "میوخل خوش‌شانس",
+                "گربه‌ی هفت‌جون", "پیشی شانسی محله"],
+        subtitle="🏆 شکارچی‌های برد : پیشی‌هایی که پنجولشون همیشه برنده‌ست",
     )
 
 
 def leaderboard_games_text(rows: list[dict], me: dict | None = None) -> str:
     """🎰 پرقمارترین‌ها — most games played."""
     return _lb_lines(
-        "🎰 پرقمارترین‌ها",
+        "🏆 لیدربرد پیشی‌های میویی",
         rows,
         # Saeed 2026-12-17: his 🤘 premium sticker beside the line
         # (custom_emoji_id 6037086549009506161, rule_bullet1). Label
         # back to «پنجول‌زدن‌ها» per msg 2074 screenshot — «شکار برد»
         # is now the شکارچی‌های برد line (msg 2070).
-        lambda r: f"🤘 پنجول‌زدن‌ها : {fmt(int(r['games']))} بار",
+        lambda r: f"🐾 پنجول‌زدن‌ها : {fmt(int(r['games']))} بار",
         me=me, me_value=lambda v: f"{fmt(v)} بار",
+        subtitle="🎰 پرقمارترین پیشی‌ها : پیشی‌هایی که از 🐾 پای میز جُم نمی‌خورن",
     )
 
 
@@ -767,11 +777,14 @@ def leaderboard_rich_text(rows: list[dict], me: dict | None = None) -> str:
     have a balance.
     """
     return _lb_lines(
-        "🪙 میولدارها 🪙",
+        "🏆 لیدربرد پیشی‌های میویی",
         rows,
         lambda r: f"🪙 انبار میوپوینت : {fmt(int(r['balance']))} میوپوینت",
         me=me, me_value=lambda v: f"{fmt(v)} میوپوینت",
-        me_empty="👤 رتبه شما : هنوز انبارت خالیه 😸",
+        me_empty="✨ رتبه شما : هنوز انبارت خالیه 😸",
+        titles=["شاه‌میولدارها", "میولدارِ اعظم", "پیشیِ پول‌دارِ محله",
+                "میوخل پس‌اندازکن", "پیشی ماهی جمع‌کن"],
+        subtitle="🪙 میولدارهای میویی : پیشی‌هایی که انبار ماهی‌شون از همه پُره",
     )
 
 
@@ -785,10 +798,13 @@ def leaderboard_whales_text(rows: list[dict], me: dict | None = None) -> str:
     it is not the current balance.
     """
     return _lb_lines(
-        "💰 دل‌گنده‌ها",
+        "🏆 لیدربرد پیشی‌های میویی",
         rows,
         lambda r: f"💰 پای میز ریخته : {fmt(int(r['volume']))} میوپوینت",
         me=me, me_value=lambda v: f"{fmt(v)} میوپوینت",
+        titles=["پادشاه ریسک‌پیشی‌ها", "میوخل دل‌گنده", "پیشی بی‌باک",
+                "میولدارِ جسور", "گربه‌ی پرجرئت"],
+        subtitle="💰 دل‌گنده‌های میز : پیشی‌هایی که بی‌ترس میوپوینت پای میز می‌ریزن",
     )
 
 

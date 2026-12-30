@@ -1,7 +1,7 @@
 """Telegram handlers — game flow (restyled 2026-12-11, see services.py).
 
 Message flow (group):
-  موجودی            -> «💰 موجودی حسابت:» + 🪙 <balance> button
+  موجودی            -> «💰 موجودی شما:» + 🪙 <balance> button
   قمار              -> menu + 🎰 چرخ شانس button (trigger: قمار یا کازینو —
                        Saeed, 2026-12-11 ~23:48: anyone can open a table
                        with BOTH «قمار» and «کازینو», including
@@ -1397,10 +1397,10 @@ async def _on_admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE,
 
 def _leaderboard_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
-        [_btn("🏆 شکارچی‌های برد", "lb:wins", style="success", emoji="crown"),
+        [_btn("🏆 شکارچی‌های برد", "lb:wins", style="success", emoji="trophy"),
          _btn("🎰 پرقمارترین‌ها", "lb:games", style="primary", emoji="wheel")],
-        [_btn("🪙 میولدارها", "lb:rich", style="primary", emoji="money"),
-         _btn("💰 دل‌گنده‌ها", "lb:whales", style="success", emoji="coin")],
+        [_btn("🪙 میولدارها", "lb:rich", style="primary", emoji="coin"),
+         _btn("💰 دل‌گنده‌ها", "lb:whales", style="success", emoji="money")],
     ])
 
 
@@ -1706,7 +1706,7 @@ def _charge_keyboard() -> InlineKeyboardMarkup:
 def _insufficient_text(balance: int | None = None) -> str:
     text = "❌ موجودیت برای مبلغ شرط این میز کافی نیست."
     if balance is not None:
-        text += f"\nموجودی حسابت: 💰 {fmt(int(balance))} میوپوینت"
+        text += f"\nموجودی شما: 💰 {fmt(int(balance))} میوپوینت"
     return text + "\nاز دکمه زیر سریع شارژ کن 👇"
 
 
@@ -1835,7 +1835,7 @@ async def mini_game_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE,
         await msg.reply_text("❌ مبلغ رو عدد بفرست، برای مثال: \u200f5000000، \u200f10م، \u200f10m، \u200f10b", entities=_ents("❌ مبلغ رو عدد بفرست، برای مثال: \u200f5000000، \u200f10م، \u200f10m، \u200f10b"))
         return
     if amount < settings.min_entry:
-        await msg.reply_text(f"{_min_entry_text()}\nموجودی حسابت: 💰 {fmt(int(user['balance']))}", entities=_ents(f"{_min_entry_text()}\nموجودی حسابت: 💰 {fmt(int(user['balance']))}"))
+        await msg.reply_text(f"{_min_entry_text()}\nموجودی شما: 💰 {fmt(int(user['balance']))}", entities=_ents(f"{_min_entry_text()}\nموجودی شما: 💰 {fmt(int(user['balance']))}"))
         return
     # Saeed 2026-12-14: one panel for the whole game. If this table
     # was started from the قمار menu button, the menu panel's
@@ -1876,10 +1876,10 @@ async def balance_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     if user is None or update.message is None:
         return
     keyboard = InlineKeyboardMarkup([[
-        _btn(f"🪙 {fmt(int(user['balance']))} میو پوینت", "noop", style="success", emoji="balance")
+        _btn(f"{fmt(int(user['balance']))}", "noop", style="success")
     ]])
     await update.message.reply_text(
-        "💰 موجودی حسابت:", reply_markup=keyboard, entities=_ents("💰 موجودی حسابت:"))
+        "💰 موجودی شما:", reply_markup=keyboard, entities=_ents("💰 موجودی شما:"))
 
 
 # --- بانک --------------------------------------------------------------------
@@ -1959,7 +1959,7 @@ async def _bank_withdraw_reply(update: Update, context: ContextTypes.DEFAULT_TYP
     if amount > int(user["balance"]):
         await _edit_reply_panel(update, context, panel_id,
             "❌ موجودیت برای این برداشت کافی نیست.\n"
-            f"موجودی حسابت: 💰 {fmt(int(user['balance']))}\n"
+            f"موجودی شما: 💰 {fmt(int(user['balance']))}\n"
             f"یه مبلغ کمتر در جواب همین پنل بفرست 👇\n{AMOUNT_HINT}",
             _back_keyboard("bank:open"))
         return True
@@ -1981,7 +1981,7 @@ async def _bank_withdraw_reply(update: Update, context: ContextTypes.DEFAULT_TYP
             ex=settings.table_ttl_seconds)
         await _edit_reply_panel(update, context, panel_id,
             "❌ موجودیت برای این برداشت کافی نیست.\n"
-            f"موجودی حسابت: 💰 {fmt(int(user['balance']))}\n"
+            f"موجودی شما: 💰 {fmt(int(user['balance']))}\n"
             f"یه مبلغ کمتر در جواب همین پنل بفرست 👇\n{AMOUNT_HINT}",
             _back_keyboard("bank:open"))
         return True
@@ -2767,10 +2767,10 @@ async def transfer_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE,
             "❌ موجودیت برای این انتقال کافی نیست.\n"
             f"💰 مبلغ {fmt(amount)} + کارمزد {fmt(fee)} = "
             f"{fmt(total)} میوپوینت لازمه.\n"
-            f"موجودی حسابت: 💰 {fmt(balance)}", entities=_ents("❌ موجودیت برای این انتقال کافی نیست.\n"
+            f"موجودی شما: 💰 {fmt(balance)}", entities=_ents("❌ موجودیت برای این انتقال کافی نیست.\n"
             f"💰 مبلغ {fmt(amount)} + کارمزد {fmt(fee)} = "
             f"{fmt(total)} میوپوینت لازمه.\n"
-            f"موجودی حسابت: 💰 {fmt(balance)}"))
+            f"موجودی شما: 💰 {fmt(balance)}"))
         return
     sender_balance, _recipient_balance = result
     name = recipient.first_name or recipient.username or str(recipient.id)
@@ -2973,7 +2973,7 @@ async def qamar_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             return
     if amount < settings.min_entry:
         await msg.reply_text(
-            f"{_min_entry_text()}\nموجودی حسابت: 💰 {fmt(int(user['balance']))}", entities=_ents(f"{_min_entry_text()}\nموجودی حسابت: 💰 {fmt(int(user['balance']))}"))
+            f"{_min_entry_text()}\nموجودی شما: 💰 {fmt(int(user['balance']))}", entities=_ents(f"{_min_entry_text()}\nموجودی شما: 💰 {fmt(int(user['balance']))}"))
         return
     try:
         table = await db.create_table(chat_id, user_id, "2", amount)

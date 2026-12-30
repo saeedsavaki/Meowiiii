@@ -225,6 +225,10 @@ class Settings:
     emoji_check: str = os.getenv("EMOJI_CHECK", "5830144944399981619")
     emoji_cross: str = os.getenv("EMOJI_CROSS", "5857415006022278161")
     emoji_trophy: str = os.getenv("EMOJI_TROPHY", "5873162413418750112")
+    emoji_leaderboard_my_rank: str = os.getenv(
+        "EMOJI_LEADERBOARD_MY_RANK", "5865979621782068890")
+    emoji_leaderboard_paw: str = os.getenv(
+        "EMOJI_LEADERBOARD_PAW", "5084923566848213749")
     # Saeed 2026-12-22 asked for the previous premium 🏦 beside
     # «بانک» back (reverts the same-day 5832240029446971049 pick).
     emoji_bank: str = os.getenv("EMOJI_BANK", "5859667780793539624")

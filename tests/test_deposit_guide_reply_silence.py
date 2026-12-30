@@ -47,14 +47,14 @@ class DepositGuideReplySilence(unittest.TestCase):
         # a Meowie receipt / transactions panel is NOT the guide
         self.assertFalse(fn(_msg(
             "تراکنش موفقیت آمیز بود\nمبلغ: 5,000,000")))
-        self.assertFalse(fn(_msg("🏦 بانک کازینو\nموجودی حسابت: 0")))
+        self.assertFalse(fn(_msg("🏦 بانک کازینو\nموجودی شما: 0")))
         # guide text from a human (copied) does not silence routing
         self.assertFalse(fn(_msg(GUIDE, reply_is_bot=False)))
         self.assertFalse(fn(_msg(has_reply=False)))
         # change-account guide: also silent, never the withdraw
         # amount error (Saeed, 2026-12-18 follow-up)
         self.assertTrue(fn(_msg(
-            "🏦 راهنمای تغییر حساب بانک میویی 🐱\n"
+            "🏦 راهنمای تغییر حساب بانک کازینو\n"
             "1️⃣ داخل همین گروه بنویس: بانک میویی")))
         # the withdraw panel itself is NOT silenced — its amount
         # error belongs there and only there

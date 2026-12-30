@@ -11,7 +11,9 @@ class BankPanel(unittest.TestCase):
         from app import services
         txt = services.bank_text("037663870937", 12_500_000)
         self.assertIn("037663870937", txt)
-        self.assertIn("موجودی حسابت", txt)
+        self.assertIn("💳 شماره حساب:", txt)
+        self.assertIn("💰 موجودی شما:", txt)
+        self.assertNotIn("حسابت", txt)
     @unittest.skipUnless(HAS_DEPS, 'deps not installed')
     def test_unregistered(self):
         from app import services
@@ -23,7 +25,7 @@ class BankPanel(unittest.TestCase):
         # بیاد جلوش مثل مثبت»); label has no unicode ➖.
         self.assertIn('_btn("➕ واریز", "bank:deposit", style="success", emoji="plus")', HANDLERS)
         self.assertIn('_btn("برداشت", "bank:withdraw", style="danger", emoji="line")', HANDLERS)
-        self.assertIn('[_btn("🏦 تغییر شماره حساب", "bank:change_account"', HANDLERS)
+        self.assertIn('[_btn("💳 تغییر شماره حساب", "bank:change_account"', HANDLERS)
         self.assertNotIn("حساب من", HANDLERS)
         self.assertIn('bank_text(user.get("bank_account")', HANDLERS)
     @unittest.skipUnless(HAS_DEPS, 'deps not installed')

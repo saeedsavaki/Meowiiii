@@ -40,9 +40,10 @@ class LeaderboardLayout(unittest.TestCase):
             self.assertIn("\n\n\u200f3️⃣", text)
             # Every name line is an RTL paragraph (leading RLM) with the
             # name bidi-isolated, Persian and English alike.
-            self.assertIn("1️⃣ سلطان میوخل‌های کازینو : \u2068سعید ساواکی\u2069", text)
-            self.assertIn("2️⃣ پنجول‌طلایی میز : \u2068John Smith\u2069", text)
-            self.assertIn("3️⃣ میوخل همیشه‌بیدار : \u2068مریم\u2069", text)
+            self.assertIn("🏆 لیدربرد پیشی‌های میویی", text)
+            self.assertIn("\u2068سعید ساواکی\u2069", text)
+            self.assertIn("\u2068John Smith\u2069", text)
+            self.assertIn("\u2068مریم\u2069", text)
             # Amount on its own line under the name, no ↳ arrow
             # (Saeed 2026-12-17 evening, all 4 categories).
             self.assertNotIn("↳", text)
@@ -61,26 +62,26 @@ class LeaderboardLayout(unittest.TestCase):
                       "میوخل همیشه‌بیدار", "پیشی شب‌زنده‌دار",
                       "بچه‌پیشی میزنشین"):
             self.assertIn(title, text)
-        self.assertIn("🤘 پنجول‌زدن‌ها", text)
+        self.assertIn("🐾 پنجول‌زدن‌ها", text)
         self.assertNotIn("p6", text)
 
     def test_viewer_rank_line_at_bottom(self):
         # Saeed, 2026-12-17 (msg 2067): «رتبه شما : 85 (90,000 میوپوینت)»
         text = services.leaderboard_rich_text(
             ROWS, me={"rank": 85, "value": 90_000})
-        self.assertTrue(text.rstrip().endswith("رتبه شما : 85 (90,000 میوپوینت)"))
+        self.assertTrue(text.rstrip().endswith("✨ رتبه شما : 85 (90,000 میوپوینت)"))
         wins = services.leaderboard_winners_text(
             ROWS, me={"rank": 383, "value": 5})
         self.assertIn("🏆 شکار برد : 3 برد", wins)
         self.assertIn("رتبه شما : 383 (5 برد)", wins)
         games = services.leaderboard_games_text(
             ROWS, me={"rank": 3, "value": 7})
-        self.assertIn("🤘 پنجول‌زدن‌ها : 7 بار", games)
+        self.assertIn("🐾 پنجول‌زدن‌ها : 7 بار", games)
         self.assertIn("رتبه شما : 3 (7 بار)", games)
         for fn in ALL:
             if fn is services.leaderboard_rich_text:
                 continue  # rich has its own empty line, tested below
-            self.assertIn("رتبه شما : — (هنوز رکوردی نداری)", fn(ROWS, me={}))
+            self.assertIn("✨ رتبه شما : — (هنوز رکوردی نداری)", fn(ROWS, me={}))
             self.assertNotIn("رتبه شما", fn(ROWS))
         self.assertNotIn("رتبه شما", services.leaderboard_rich_text(ROWS))
 
@@ -92,7 +93,7 @@ class LeaderboardLayout(unittest.TestCase):
         self.assertIn("🪙 انبار میوپوینت : 50,000,000 میوپوینت", text)
         for me in ({}, {"rank": 9, "value": 0}):
             empty = services.leaderboard_rich_text(ROWS, me=me)
-            self.assertIn("رتبه شما : هنوز انبارت خالیه", empty)
+            self.assertIn("✨ رتبه شما : هنوز انبارت خالیه 😸", empty)
         ranked = services.leaderboard_rich_text(
             ROWS, me={"rank": 9, "value": 200_000})
         self.assertIn("رتبه شما : 9 (200,000 میوپوینت)", ranked)
@@ -106,6 +107,35 @@ class LeaderboardLayout(unittest.TestCase):
         self.assertIn("💰 پای میز ریخته : 20,000,000 میوپوینت", text)
         self.assertNotIn("میز)", text)
         self.assertIn("رتبه شما : 404 (137,400,000 میوپوینت)", text)
+
+    def test_category_headers_subtitles_titles(self):
+        wins = services.leaderboard_winners_text(ROWS)
+        self.assertIn("🏆 شکارچی‌های برد : پیشی‌هایی که پنجولشون همیشه برنده‌ست", wins)
+        for title in ("شاه‌پنجول شانس", "پیشی افسانه‌ای", "میوخل خوش‌شانس"):
+            self.assertIn(title, wins)
+        games = services.leaderboard_games_text(ROWS)
+        self.assertIn("🎰 پرقمارترین پیشی‌ها : پیشی‌هایی که از 🐾 پای میز جُم نمی‌خورن", games)
+        rich = services.leaderboard_rich_text(ROWS)
+        self.assertIn("🪙 میولدارهای میویی : پیشی‌هایی که انبار ماهی‌شون از همه پُره", rich)
+        for title in ("شاه‌میولدارها", "میولدارِ اعظم", "پیشیِ پول‌دارِ محله"):
+            self.assertIn(title, rich)
+        whales = services.leaderboard_whales_text(ROWS)
+        self.assertIn("💰 دل‌گنده‌های میز : پیشی‌هایی که بی‌ترس میوپوینت پای میز می‌ریزن", whales)
+        for title in ("پادشاه ریسک‌پیشی‌ها", "میوخل دل‌گنده", "پیشی بی‌باک"):
+            self.assertIn(title, whales)
+        for fn in ALL:
+            self.assertIn("🏆 لیدربرد پیشی‌های میویی", fn(ROWS))
+
+    def test_button_icons_and_trophy_id(self):
+        import pathlib
+        handlers = (pathlib.Path(__file__).parent.parent
+                    / "app" / "handlers.py").read_text()
+        config = (pathlib.Path(__file__).parent.parent
+                  / "app" / "config.py").read_text()
+        self.assertIn('_btn("🏆 شکارچی‌های برد", "lb:wins", style="success", emoji="trophy")', handlers)
+        self.assertIn('_btn("🪙 میولدارها", "lb:rich", style="primary", emoji="coin")', handlers)
+        self.assertIn('_btn("💰 دل‌گنده‌ها", "lb:whales", style="success", emoji="money")', handlers)
+        self.assertIn("5873162413418750112", config)
 
     def test_empty(self):
         self.assertIn("هنوز کسی نیست", services.leaderboard_rich_text([]))

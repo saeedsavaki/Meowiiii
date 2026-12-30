@@ -156,6 +156,8 @@ _MAP: tuple[tuple[str, str], ...] = (
     # they are not all the same shape. Four share the 🔡 fallback
     # in his messages; distinct fallback chars here (🔡/🔠/🔢/🔣,
     # 🫅 for his crown) let each carry its own custom_emoji_id.
+    ("✨", "leaderboard_my_rank"),
+    ("🐾", "leaderboard_paw"),
     ("🤘", "rule_bullet1"),
     ("🔡", "rule_bullet2"),
     ("🔠", "rule_bullet3"),
