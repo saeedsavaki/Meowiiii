@@ -23,7 +23,7 @@ Message flow (group):
                        `کازینو` creates it if a complete draft exists
   قمار 5000000 / قمار همه -> shortcut: 2-player table, no setup panel
                        (entry must be >= MIN_ENTRY = 5,000,000)
-  [tap بشین سر میز]  -> join (entry deducted atomically)
+  [tap پیوستن به میز قمار]  -> join (entry deducted atomically)
   [table full]      -> each player REPLYs to the table message with
                        the Telegram 🎰 slot-machine emoji, exactly ONCE.
                        Telegram rolls it (dice value 1-64); that value
@@ -200,6 +200,24 @@ async def _is_admin(user_id: int | None) -> bool:
     return _is_owner(user_id) or await db.is_admin_in_db(int(user_id))
 
 
+def _chat_is_allowed(chat_id) -> bool:
+    """True when this group is one of Saeed's allowed groups.
+
+    Saeed 2026-12-30: only the NEW group -1003428114847 by
+    default; the old «Meowie Gap» is silent. An empty
+    allowed_chat_ids (ALLOWED_CHAT_ID=0) means no group lock.
+    Every gate (games, admin panel, leaderboard, welcome,
+    auto-charge, private table, anti-spam) goes through here so
+    they can never disagree about which group is live."""
+    ids = getattr(settings, "allowed_chat_ids", ()) or ()
+    if not ids:
+        # No lock — or a settings object without the list (tests
+        # stubbing allowed_chat_id only).
+        single = getattr(settings, "allowed_chat_id", 0)
+        return not single or int(chat_id) == int(single)
+    return int(chat_id) in {int(i) for i in ids}
+
+
 async def _admin_allowed(update: Update) -> bool:
     """May this user open the admin panel here?
 
@@ -218,7 +236,7 @@ async def _admin_allowed(update: Update) -> bool:
         return _is_owner(int(user.id))
     # Group lock applies to the owner too: the panel must never open
     # in another group (Saeed: bot works only in his own group).
-    if settings.allowed_chat_id and int(chat.id) != settings.allowed_chat_id:
+    if not _chat_is_allowed(chat.id):
         return False
     if _is_owner(int(user.id)):
         return True
@@ -252,9 +270,10 @@ def _allowed_chat(update: Update) -> bool:
     still play — this gate is about WHERE the bot works and WHO owns
     it, not about who can play. Anything else is ignored silently:
     the bot must not even reply in another group. While
-    ALLOWED_CHAT_ID is still 0 (Saeed has not given the group id
-    yet), group chats are not blocked — only private chats are
-    owner-only already.
+    ALLOWED_CHAT_ID=0 (no group lock), group chats are not
+    blocked — only private chats are owner-only already. Since
+    2026-12-30 the only allowed group is the new
+    -1003428114847 (see _chat_is_allowed).
     """
     chat = update.effective_chat
     if chat is None:
@@ -263,9 +282,7 @@ def _allowed_chat(update: Update) -> bool:
     user_id = int(user.id) if user is not None else None
     if getattr(chat, "type", None) == "private":
         return _is_owner(user_id)
-    if settings.allowed_chat_id:
-        return int(chat.id) == settings.allowed_chat_id
-    return True
+    return _chat_is_allowed(chat.id)
 
 
 async def _player_allowed(update: Update) -> bool:
@@ -282,11 +299,31 @@ async def _player_allowed(update: Update) -> bool:
     return _allowed_chat(update)
 
 
-async def _rate_limited(user_id: int, action: str, seconds: int = 2) -> bool:
+async def _rate_limited(user_id: int, action: str,
+                        seconds: float = 2) -> bool:
     """True if the user already did this action within `seconds`."""
     client = rds.get_redis()
     key = f"rate:{user_id}:{action}"
-    return await client.set(key, "1", nx=True, ex=seconds) is None
+    return await client.set(
+        key, "1", nx=True, px=int(seconds * 1000)) is None
+
+
+def _callback_rate_seconds(data: str) -> float:
+    """Button rate-limit window (Saeed 2026-12-30).
+
+    Only the EXACT same button is locked, for 0.6s — moving
+    between buttons/panels is instant (before, the whole button
+    family was locked 2s with «یه لحظه صبر کن»). Money buttons
+    keep the full 2s so a double-tap can never deduct twice:
+    joining a table, closing a table, creating a table by picking
+    an amount, and picking the wheel player count."""
+    if (data.startswith("table:join:")
+            or data.startswith("table:cancel:")
+            or data.startswith("wheel:amt:")
+            or data.startswith("wheel:count:")
+            or (data.startswith("game:") and ":amt:" in data)):
+        return 2.0
+    return 0.6
 
 
 def _btn(text: str, callback_data: str, style: str | None = None,
@@ -326,7 +363,7 @@ def _btn(text: str, callback_data: str, style: str | None = None,
                                             "پاک‌کردن", "رد "))):
             style = "danger"
         elif any(w in label for w in ("تایید", "ارسال به همه",
-                                      "شارژ حساب", "بشین سر میز",
+                                      "شارژ حساب", "پیوستن به میز قمار",
                                       "رفع مسدودیت")):
             style = "success"
         else:
@@ -460,6 +497,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "🔹 `بسکتبال 5000000` — دوئل بسکتبال 🏀\n"
         "🔹 `دارت 5000000` — دوئل دارت 🎯\n"
         "🔹 `شیر یا خط 5000000 شیر` — دوئل شیر یا خط 🪙\n"
+        "🔹 `پنالتی 5000000` — دوئل پنالتی ⚽ (فوتبال هم می‌شه)\n"
         "🔹 `بانک` / `بانک میویی` — شارژ میو پوینت و شماره حساب واسطه\n"
         "🔹 `ثبت تراکنش` — ثبت درخواست بررسی تراکنش\n"
         "\n"
@@ -946,7 +984,7 @@ async def on_new_members(update: Update,
     chat = update.effective_chat
     if chat is None or getattr(chat, "type", None) == "private":
         return
-    if settings.allowed_chat_id and int(chat.id) != settings.allowed_chat_id:
+    if not _chat_is_allowed(chat.id):
         return
     for member in msg.new_chat_members:
         await _send_welcome(context, chat.id, member)
@@ -967,7 +1005,7 @@ async def on_chat_member(update: Update,
     chat = cmu.chat
     if chat is None or getattr(chat, "type", None) == "private":
         return
-    if settings.allowed_chat_id and int(chat.id) != settings.allowed_chat_id:
+    if not _chat_is_allowed(chat.id):
         return
 
     def _is_member(cm) -> bool:
@@ -1042,8 +1080,17 @@ async def _on_admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE,
             text = f"❌ واریز {fmt(dep_amount)} رد شد."
         await query.answer()
         await query.edit_message_text(text, entities=_ents(text))
-        # Notify the player directly so a busy group cannot bury it.
-        for _chat in (target_id, settings.allowed_chat_id):
+        # Notify the player, and ONLY the group the request came
+        # from (Saeed 2026-12-30) — never every allowed group.
+        # Old buttons without an origin chat notify the player only.
+        _origin = None
+        if len(parts) > 6:
+            try:
+                _origin = int(parts[6])
+            except ValueError:
+                _origin = None
+        _targets = (target_id, _origin) if _origin else (target_id,)
+        for _chat in _targets:
             try:
                 await context.bot.send_message(
                     chat_id=_chat, text=text, entities=_ents(text))
@@ -1418,9 +1465,7 @@ async def _leaderboard_allowed(update: Update) -> bool:
         return False
     if getattr(chat, "type", None) == "private":
         return await _admin_allowed(update)
-    if settings.allowed_chat_id:
-        return int(chat.id) == settings.allowed_chat_id
-    return True
+    return _chat_is_allowed(chat.id)
 
 
 async def leaderboard_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -1516,6 +1561,12 @@ MINI_GAMES = {
     "coin": ("شیر یا خط", "شیر یا خط 5000000 شیر",
              "سازنده شیر یا خط رو انتخاب می‌کنه، حریف طرف مقابل رو "
              "می‌گیره؛ بات سکه رو می‌چرخونه و برنده 90% پات رو می‌گیره."),
+    # پنالتی (Saeed 2026-12-30): two players, each throws ⚽ once,
+    # higher Telegram dice value wins, tie refunds — exactly like
+    # dart. «پنالتی <مبلغ>» and «فوتبال <مبلغ>» both work.
+    "penalty": ("پنالتی", "پنالتی 5000000",
+                "هر بازیکن یک بار ⚽ می‌اندازد؛ امتیاز بزرگ‌تر برنده است، "
+                "مساوی یعنی برگشت مبلغ شرط."),
 }
 
 def _amount_presets() -> list[int]:
@@ -1719,7 +1770,7 @@ async def _announce_big_table(context, table: dict) -> None:
         text = (f"🔥 میز بزرگ {services.game_label(table.get('game'))} باز شد!\n"
                 f"💸 مبلغ شرط: {fmt(int(table['entry_amount']))} میوپوینت\n"
                 f"👑 جایزه: {fmt(int(table['prize']))} میوپوینت\n"
-                "روی پنل میز بزن: بشین سر میز 👇")
+                "روی پنل میز بزن: پیوستن به میز قمار 👇")
         await context.bot.send_message(
             chat_id=table["chat_id"], text=text, entities=_ents(text))
     except Exception:
@@ -1875,8 +1926,13 @@ async def balance_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     user = await _ensure_user(update)
     if user is None or update.message is None:
         return
+    # Saeed 2026-12-30: green balance button = premium coin
+    # (5825623013852192219, config emoji_coin) beside the number;
+    # the label is ONLY the number, no «میو پوینت». Title stays
+    # «💰 موجودی شما:».
     keyboard = InlineKeyboardMarkup([[
-        _btn(f"{fmt(int(user['balance']))}", "noop", style="success")
+        _btn(f"{fmt(int(user['balance']))}", "noop", style="success",
+             emoji="coin")
     ]])
     await update.message.reply_text(
         "💰 موجودی شما:", reply_markup=keyboard, entities=_ents("💰 موجودی شما:"))
@@ -1990,10 +2046,13 @@ async def _bank_withdraw_reply(update: Update, context: ContextTypes.DEFAULT_TYP
     # owner alert below quotes exactly what approval will credit him.
     new_balance, withdraw_no, fee_amount = result
     await rds.get_redis().delete(f"bank_withdraw:{chat_id}:{user_id}")
+    # Exact panel (Saeed 2026-12-30).
     confirm = (
-        f"✅ درخواست برداشت #{withdraw_no} ثبت شد.\n"
-        f"💸 مبلغ برداشت: {fmt(amount)} میوپوینت\n"
-        f"موجودی جدیدت: 💰 {fmt(new_balance)}\n"
+        "✅ درخواست برداشت ثبت شد.\n"
+        f"🧾 شماره برداشت: #{withdraw_no}\n"
+        f"💸 کارمزد برداشت: {fmt(int(fee_amount))} میوپوینت\n"
+        f"💰 مبلغ برداشت شده: {fmt(amount)} میوپوینت\n"
+        f"🪙 موجودی جدید: {fmt(new_balance)} میوپوینت\n"
         "در حال بررسی توسط ادمین...")
     # Saeed, 2026-12-18 ~17:05 Tehran: «این تو همون پنل اصلی
     # برداشت بیاد نه پنل جدا» — the confirmation edits the main
@@ -2263,10 +2322,12 @@ async def _manual_deposit_request(update, context, user: dict,
             "رسید Meowie رو چک کن و تایید/رد کن.")
     kb = InlineKeyboardMarkup([[
         _btn("✅ تایید واریز",
-             f"admin:dep:ok:{user['telegram_id']}:{manual}:{key}",
+             f"admin:dep:ok:{user['telegram_id']}:{manual}:{key}"
+             f":{msg.chat_id}",
              style="success"),
         _btn("❌ رد واریز",
-             f"admin:dep:no:{user['telegram_id']}:{manual}:{key}",
+             f"admin:dep:no:{user['telegram_id']}:{manual}:{key}"
+             f":{msg.chat_id}",
              style="danger")]])
     try:
         await context.bot.send_message(
@@ -2333,8 +2394,7 @@ async def _auto_charge_receipt(update: Update,
         return False
     if not _is_bank_bot(msg.from_user):
         return False
-    if settings.allowed_chat_id and \
-            int(msg.chat_id) != settings.allowed_chat_id:
+    if not _chat_is_allowed(msg.chat_id):
         return False  # receipts only auto-charge in Saeed's group
     amount = _parse_deposit_receipt(msg.text)
     if amount is None or amount < settings.min_entry:
@@ -2802,7 +2862,8 @@ def _menu_keyboard() -> InlineKeyboardMarkup:
         [_btn("🎲 تاس", "game:dice", style="primary"), _btn("🎳 بولینگ", "game:bowling", style="success")],
         [_btn("🏀 بسکتبال", "game:basketball", style="success"), _btn("🎯 دارت", "game:dart", style="primary")],
         [_btn("🪙 شیر یا خط", "game:coin", style="success", emoji="coin_flip"),
-         _btn("🔒 میز خصوصی", "private:open", style="primary")],
+         _btn("⚽ پنالتی", "game:penalty", style="primary", emoji="football")],
+        [_btn("🔒 میز خصوصی", "private:open", style="primary")],
         [_btn("🏦 بانک", "bank:open", style="primary", emoji="bank"), _btn("🧾 تاریخچه", "prof:history", style="success")],
         [_btn("👤 پروفایل", "prof:show", style="success"),
          _btn("✍️ قوانین کازینو", "rules:show", style="primary")],
@@ -2811,10 +2872,12 @@ def _menu_keyboard() -> InlineKeyboardMarkup:
 
 def _setup_keyboard(draft: dict | None = None) -> InlineKeyboardMarkup:
     if draft and draft.get("awaiting") == "count":
+        # Saeed 2026-12-30: «2» and «3» side by side, «2 Vs 2»
+        # full width below them.
         return InlineKeyboardMarkup([
-            [_btn("🆚 دوئل", "wheel:count:2", style="primary", emoji="duel"),
-             _btn("⚔️ سه‌نفره", "wheel:count:3", style="success", emoji="swords"),
-             _btn("🤝 تیمی 2 به 2", "wheel:count:2v2", style="primary", emoji="team")],
+            [_btn("2", "wheel:count:2", style="primary"),
+             _btn("3", "wheel:count:3", style="success")],
+            [_btn("2 Vs 2", "wheel:count:2v2", style="primary")],
             [_btn("⬅️ برگرد", "wheel:setup_back", style="danger")],
         ])
     if draft and draft.get("awaiting") == "amount":
@@ -2832,10 +2895,10 @@ def _setup_keyboard(draft: dict | None = None) -> InlineKeyboardMarkup:
     entry_set = bool(draft and draft.get("entry"))
     count_set = bool(draft and draft.get("mode"))
     return InlineKeyboardMarkup([
-        [_btn(f"{'✅' if entry_set else '❌'} تعیین مبلغ ورودی",
+        [_btn(f"{'✅' if entry_set else '❌'} تغییر مبلغ ورودی",
               "wheel:amount",
               style="success" if entry_set else "danger")],
-        [_btn(f"{'✅' if count_set else '❌'} تعیین تعداد پیشی ها",
+        [_btn(f"{'✅' if count_set else '❌'} تعیین تعداد بازیکن",
               "wheel:count",
               style="success" if count_set else "danger")],
         [_btn("⬅️ برگرد", "prof:back", style="danger")],
@@ -3022,7 +3085,8 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         await query.answer()
         return
 
-    if await _rate_limited(user_id, f"cb:{data.split(':')[0]}"):
+    if await _rate_limited(user_id, f"cb:{data}",
+                           _callback_rate_seconds(data)):
         await query.answer("⏳ یه لحظه صبر کن...")
         return
 
@@ -3079,7 +3143,7 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
                  "همین‌جا توی گروه، در جواب همین پنل بفرست:\n"
                  "\u200f10m 1900 دارت\n"
                  "یعنی 10m مبلغه، 1900 رمزه و دارت اسم بازیه.\n"
-                 "بازی‌ها: گردونه شانس، تاس، بولینگ، بسکتبال، دارت، شیر یا خط\n"
+                 "بازی‌ها: گردونه شانس، تاس، بولینگ، بسکتبال، دارت، شیر یا خط، پنالتی\n"
                  "مبلغ این‌جوری هم می‌شه، برای مثال: \u200f10م، \u200f10m، \u200f10b، \u200f10000000\n"
                  f"حداقل مبلغ: {fmt(settings.min_entry)} میوپوینت")
         await query.edit_message_text(
@@ -3552,7 +3616,7 @@ def _table_keyboard(table: dict) -> InlineKeyboardMarkup:
             _btn("🔥 تیم 2", f"table:join:{table['id']}:2", style="primary", emoji="fire"),
         ]]
     else:
-        rows = [[_btn("🔥 بشین سر میز", f"table:join:{table['id']}",
+        rows = [[_btn("🔥 پیوستن به میز قمار", f"table:join:{table['id']}",
                       style="success", emoji="fire")]]
     rows.append([_btn("⛔ بستن میز", f"table:cancel:{table['id']}", style="danger")])
     return InlineKeyboardMarkup(rows)
@@ -4099,6 +4163,7 @@ _PRIVATE_GAMES = {
     "قمار": "wheel", "تاس": "dice", "بولینگ": "bowling",
     "بسکتبال": "basketball", "دارت": "dart",
     "شیر یا خط": "coin", "شیر و خط": "coin",
+    "پنالتی": "penalty", "فوتبال": "penalty",
 }
 
 
@@ -4193,9 +4258,7 @@ async def _private_setup_reply(update, context, text_override=None,
             "دوباره همین‌جا بفرست 👇")
         return True
     group_chat_id = state.get("group_chat_id")
-    if not group_chat_id or (settings.allowed_chat_id
-                             and int(group_chat_id)
-                             != settings.allowed_chat_id):
+    if not group_chat_id or not _chat_is_allowed(group_chat_id):
         await rds.get_redis().delete(f"private_setup:{user_id}")
         await _pv_reply(update, context, state,
                         "❌ گروه میز پیدا نشد؛ از پنل گروه دوباره شروع کن.")
@@ -4251,7 +4314,7 @@ async def _private_password_reply(update, context) -> bool:
     password = await rds.get_redis().get(f"table_pw:{table_id}")
     if not password or msg.text.strip() != password:
         # Per user+table counter in Redis, NOT in the join state:
-        # re-tapping «بشین سر میز» must not reset the guess budget.
+        # re-tapping «پیوستن به میز قمار» must not reset the guess budget.
         tries_key = f"table_pw_tries:{table_id}:{user_id}"
         attempts = int(await rds.get_redis().incr(tries_key))
         await rds.get_redis().expire(
@@ -4261,7 +4324,7 @@ async def _private_password_reply(update, context) -> bool:
             await _pv_reply(
                 update, context, state,
                 "❌ رمز اشتباهه و تلاش‌ها تموم شد؛ مبلغی کم نشد. "
-                "از پنل میز دوباره «بشین سر میز» رو بزن.")
+                "از پنل میز دوباره «پیوستن به میز قمار» رو بزن.")
         else:
             await _pv_reply(
                 update, context, state,
@@ -4363,7 +4426,7 @@ async def _anti_spam(update, context) -> bool:
     chat = update.effective_chat
     if chat is None or getattr(chat, "type", None) == "private":
         return False
-    if settings.allowed_chat_id and int(chat.id) != settings.allowed_chat_id:
+    if not _chat_is_allowed(chat.id):
         return False
     if not _has_disallowed_link(msg.text,
                                 getattr(chat, "username", None)):
@@ -4646,6 +4709,7 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     _command_like = (
         _first in ("قمار", "کازینو", "موجودی", "بانک", "پروفایل", "پروف",
                    "تاریخچه", "تیکت", "تاس", "بولینگ", "بسکتبال", "دارت",
+                   "پنالتی", "فوتبال",
                    "شیر", "ثبت", "انتقال", "میو", "میز")
         or (msg.reply_to_message is not None
             and msg.reply_to_message.from_user is not None
@@ -4716,6 +4780,10 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await mini_game_cmd(update, context, "basketball", text[8:].strip())
     elif text == "دارت" or text.startswith("دارت "):
         await mini_game_cmd(update, context, "dart", text[4:].strip())
+    elif text == "پنالتی" or text.startswith("پنالتی "):
+        await mini_game_cmd(update, context, "penalty", text[6:].strip())
+    elif text == "فوتبال" or text.startswith("فوتبال "):
+        await mini_game_cmd(update, context, "penalty", text[6:].strip())
     elif text in ("شیر یا خط", "شیر و خط") or text.startswith("شیر یا خط ") \
             or text.startswith("شیر و خط "):
         rest = text.split("خط", 1)[1].strip()

@@ -97,7 +97,7 @@ ENTRY_TEXT = (
     "❗ لطفاً قمار مورد نظر را انتخاب کنید 👇\n"
     "\n"
     "🎮 همه بازی‌های کازینو\n"
-    "┌ گردونه شانس، تاس، بولینگ، بسکتبال، دارت و شیر یا خط\n"
+    "┌ گردونه شانس، تاس، بولینگ، بسکتبال، دارت، پنالتی و شیر یا خط\n"
     "└ بانک، پروفایل و قوانین هم توی همین پنله"
 )
 
@@ -119,6 +119,8 @@ MENU_TEXT = (
     "🎯 دارت\n"
     "\n"
     "🪙 شیر یا خط\n"
+    "\n"
+    "⚽ پنالتی\n"
     "➖➖➖➖➖➖➖➖➖➖"
 )
 
@@ -154,7 +156,7 @@ RULES_TEXT = (
     "\n"
     "🎲 بازی‌ها\n"
     "🔢 گردونه شانس: دوئل، سه‌نفره و تیمی 2 به 2 (تیمی با مجموع امتیاز دو نفر)؛ با ریپلای 🎰 روی پنل میز.\n"
-    "🔣 تاس، بولینگ، بسکتبال و دارت: دو نفره؛ با ریپلای ایموجی همون بازی روی پنل میز.\n"
+    "🔣 تاس، بولینگ، بسکتبال، دارت و پنالتی: دو نفره؛ با ریپلای ایموجی همون بازی روی پنل میز.\n"
     "🫅 شیر یا خط: دو نفره؛ سازنده شیر یا خط رو انتخاب می‌کنه و سکه خودکار می‌چرخه.\n"
     "🤘 میز خصوصی با رمز ساخته می‌شه؛ رمز رو توی گروه در جواب پنل میز بفرست، فقط کسی که رمز رو داره می‌تونه بشینه و برای هر میز حداکثر 5 تلاش داری.\n"
     "\n"
@@ -182,14 +184,14 @@ RULES_TEXT = (
 GAME_LABELS = {
     "wheel": "🎰 گردونه شانس", "dice": "🎲 تاس", "bowling": "🎳 بولینگ",
     "basketball": "🏀 بسکتبال", "dart": "🎯 دارت",
-    "coin": "🪙 شیر یا خط",
+    "coin": "🪙 شیر یا خط", "penalty": "⚽ پنالتی",
 }
 # Telegram dice emoji per game. Coin flip has no dice emoji — the bot
 # flips it with secrets (restored 2026-12-14, «شیر یا خط» reachable again;
 # football removed 2026-12-12 ~11:24 at Saeed request).
 GAME_EMOJI = {
     "wheel": "🎰", "dice": "🎲", "bowling": "🎳",
-    "basketball": "🏀", "dart": "🎯",
+    "basketball": "🏀", "dart": "🎯", "penalty": "⚽",
 }
 
 
@@ -742,20 +744,20 @@ def leaderboard_winners_text(rows: list[dict], me: dict | None = None) -> str:
     not by total amount won; رتبه شما value is in برد too.
     """
     return _lb_lines(
-        "🏆 لیدربرد پیشی‌های میویی",
+        "🏆 لیدربرد پیشی‌های میویی 🐱",
         rows,
         lambda r: f"🏆 شکار برد : {fmt(int(r['wins']))} برد",
         me=me, me_value=lambda v: f"{fmt(v)} برد",
         titles=["شاه‌پنجول شانس", "پیشی افسانه‌ای", "میوخل خوش‌شانس",
                 "گربه‌ی هفت‌جون", "پیشی شانسی محله"],
-        subtitle="🏆 شکارچی‌های برد : پیشی‌هایی که پنجولشون همیشه برنده‌ست",
+        subtitle="🏆 شکارچی‌های برد : پیشی‌هایی که پنجولشون همیشه برنده‌ست 🐱",
     )
 
 
 def leaderboard_games_text(rows: list[dict], me: dict | None = None) -> str:
     """🎰 پرقمارترین‌ها — most games played."""
     return _lb_lines(
-        "🏆 لیدربرد پیشی‌های میویی",
+        "🏆 لیدربرد پیشی‌های میویی 🐱",
         rows,
         # Saeed 2026-12-17: his 🤘 premium sticker beside the line
         # (custom_emoji_id 6037086549009506161, rule_bullet1). Label
@@ -763,7 +765,7 @@ def leaderboard_games_text(rows: list[dict], me: dict | None = None) -> str:
         # is now the شکارچی‌های برد line (msg 2070).
         lambda r: f"🐾 پنجول‌زدن‌ها : {fmt(int(r['games']))} بار",
         me=me, me_value=lambda v: f"{fmt(v)} بار",
-        subtitle="🎰 پرقمارترین پیشی‌ها : پیشی‌هایی که از 🐾 پای میز جُم نمی‌خورن",
+        subtitle="🎰 پرقمارترین پیشی‌ها : پیشی‌هایی که از پای میز جُم نمی‌خورن 🐾",
     )
 
 
@@ -777,14 +779,14 @@ def leaderboard_rich_text(rows: list[dict], me: dict | None = None) -> str:
     have a balance.
     """
     return _lb_lines(
-        "🏆 لیدربرد پیشی‌های میویی",
+        "🏆 لیدربرد پیشی‌های میویی 🐱",
         rows,
         lambda r: f"🪙 انبار میوپوینت : {fmt(int(r['balance']))} میوپوینت",
         me=me, me_value=lambda v: f"{fmt(v)} میوپوینت",
         me_empty="✨ رتبه شما : هنوز انبارت خالیه 😸",
         titles=["شاه‌میولدارها", "میولدارِ اعظم", "پیشیِ پول‌دارِ محله",
                 "میوخل پس‌اندازکن", "پیشی ماهی جمع‌کن"],
-        subtitle="🪙 میولدارهای میویی : پیشی‌هایی که انبار ماهی‌شون از همه پُره",
+        subtitle="🪙 میولدارهای میویی : پیشی‌هایی که انبار ماهی‌شون از همه پُره 🐱",
     )
 
 
@@ -798,41 +800,45 @@ def leaderboard_whales_text(rows: list[dict], me: dict | None = None) -> str:
     it is not the current balance.
     """
     return _lb_lines(
-        "🏆 لیدربرد پیشی‌های میویی",
+        "🏆 لیدربرد پیشی‌های میویی 🐱",
         rows,
         lambda r: f"💰 پای میز ریخته : {fmt(int(r['volume']))} میوپوینت",
         me=me, me_value=lambda v: f"{fmt(v)} میوپوینت",
         titles=["پادشاه ریسک‌پیشی‌ها", "میوخل دل‌گنده", "پیشی بی‌باک",
                 "میولدارِ جسور", "گربه‌ی پرجرئت"],
-        subtitle="💰 دل‌گنده‌های میز : پیشی‌هایی که بی‌ترس میوپوینت پای میز می‌ریزن",
+        subtitle="💰 دل‌گنده‌های میز : پیشی‌هایی که بی‌ترس میوپوینت پای میز می‌ریزن 🐱",
     )
 
 
 def setup_text(entry: int | None, mode: str | None, awaiting: str | None) -> str:
-    # Layout per Saeed's reference screenshot 2026-12-14 ~21:03:
-    # «گردونه شانس / میز قمار رو بچین ❗ / مبلغ ورودی : تعیین نشده ❌ /
-    # تعداد پیشی ها : تعیین نشده ❌» — set values flip ❌ to ✅.
+    # Saeed 2026-12-30 layout: «میز قمار را بچینید ❗ / مبلغ ورودی:
+    # ... / تعداد بازیکن: 2 (2 پیشی) یا 3 (3 پیشی) یا 2 Vs 2
+    # (4 پیشی)». While choosing, the prompt line is exactly his:
+    # amount -> «شما درحال تعیین مبلغ ورودی گردونه می‌باشید. لطفا
+    # مبلغ ورودی را در جواب همین پنل وارد کنید.»; count -> «شما
+    # درحال تعیین تعداد بازیکن می‌باشید.»
     entry_line = (
-        "💰 مبلغ ورودی : درحال تعیین" if awaiting == "amount"
-        else f"💰 مبلغ ورودی : {fmt(entry)} میوپوینت ✅" if entry
-        else "💰 مبلغ ورودی : تعیین نشده ❌"
+        f"مبلغ ورودی: {fmt(entry)} میوپوینت" if entry
+        else "مبلغ ورودی: تعیین نشده"
     )
+    count_names = {"2": "2 (2 پیشی)", "3": "3 (3 پیشی)",
+                   "2v2": "2 Vs 2 (4 پیشی)"}
     count_line = (
-        "🐱 تعداد پیشی ها : درحال تعیین" if awaiting == "count"
-        else f"🐱 تعداد پیشی ها : {mode_label(mode)} ✅" if mode
-        else "🐱 تعداد پیشی ها : تعیین نشده ❌"
+        f"تعداد بازیکن: {count_names[mode]}" if mode in count_names
+        else "تعداد بازیکن: تعیین نشده"
     )
     text = (
         "🪙 🎰 گردونه شانس 👑\n"
         "➖➖➖➖➖➖➖➖➖➖\n"
-        "میز قمار رو بچین ❗\n\n"
+        "میز قمار را بچینید ❗\n\n"
         f"{entry_line}\n"
         f"{count_line}"
     )
     if awaiting == "amount":
-        text += f"\n\n❓ {AMOUNT_PROMPT}"
+        text += ("\n\nشما درحال تعیین مبلغ ورودی گردونه می‌باشید. "
+                 "لطفا مبلغ ورودی را در جواب همین پنل وارد کنید.")
     elif awaiting == "count":
-        text += f"\n\n❓ {COUNT_PROMPT}"
+        text += "\n\nشما درحال تعیین تعداد بازیکن می‌باشید."
     return text
 
 
@@ -931,6 +937,7 @@ async def table_text(table: dict) -> str:
 _PLAIN_GAME_NAMES = {
     "wheel": "گردونه شانس", "dice": "تاس", "bowling": "بولینگ",
     "basketball": "بسکتبال", "dart": "دارت", "coin": "شیر یا خط",
+    "penalty": "پنالتی",
 }
 _KEYCAPS = ["1️⃣", "2️⃣", "3️⃣", "4️⃣"]
 

@@ -95,6 +95,7 @@ _MAP: tuple[tuple[str, str], ...] = (
     ("🎳", "bowling"),
     ("🏀", "basketball"),
     ("🎯", "dart"),
+    ("⚽", "football"),
     ("💀", "skull"),
     ("😸", "cat_grin"),
     ("⚡", "bolt"),

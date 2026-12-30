@@ -16,6 +16,48 @@ def _int(name: str, default: int) -> int:
         return default
 
 
+# Saeed 2026-12-30: the casino moved to a NEW group. The bot no
+# longer works in the old «Meowie Gap» (-1003884978618) at all —
+# only in the new group -1003428114847 (bare id 3428114847, the
+# Bot API id adds the -100 supergroup prefix). This is the code
+# default, so the host env needs no change: a stale
+# ALLOWED_CHAT_ID still pointing at the old group is migrated to
+# the new one automatically. ALLOWED_CHAT_IDS (comma-separated),
+# when set, replaces the list entirely; ALLOWED_CHAT_ID=0 (or an
+# ALLOWED_CHAT_IDS of 0) means no group lock at all.
+NEW_GROUP_CHAT_ID = -1003428114847
+OLD_GROUP_CHAT_ID = -1003884978618
+
+
+def _allowed_chat_ids() -> tuple[int, ...]:
+    raw_ids = os.getenv("ALLOWED_CHAT_IDS", "").strip()
+    if raw_ids:
+        ids = []
+        for part in raw_ids.split(","):
+            part = part.strip()
+            if not part:
+                continue
+            try:
+                ids.append(int(part))
+            except ValueError:
+                continue
+        if not ids or ids == [0]:
+            return ()
+        return tuple(dict.fromkeys(ids))
+    raw = os.getenv("ALLOWED_CHAT_ID")
+    if raw is None or not raw.strip():
+        return (NEW_GROUP_CHAT_ID,)
+    try:
+        value = int(raw.strip())
+    except ValueError:
+        return (NEW_GROUP_CHAT_ID,)
+    if value == 0:
+        return ()
+    if value == OLD_GROUP_CHAT_ID:
+        return (NEW_GROUP_CHAT_ID,)
+    return (value,)
+
+
 @dataclass(frozen=True)
 class Settings:
     bot_token: str = os.getenv("BOT_TOKEN", "")
@@ -105,14 +147,16 @@ class Settings:
     # play (موجودی / قمار / بانک) — the owner rule is about who owns
     # the bot and where it works, not about who can play.
     owner_id: int = _int("OWNER_ID", 5842574486)
-    # ALLOWED_CHAT_ID is the Telegram id of Saeed's own group,
-    # «Meowie Gap» (Saeed, 2026-12-11 ~18:27 Tehran).
-    # Saeed copied 3884978618 from the group profile in Telegram
-    # Plus on 2026-12-11 ~18:25 Tehran — that is the bare
-    # 10-digit id; the Bot API id adds the -100 supergroup
-    # prefix: -1003884978618. Once set, the bot silently ignores
-    # every other group/chat — it does not reply there at all.
-    allowed_chat_id: int = _int("ALLOWED_CHAT_ID", -1003884978618)
+    # Allowed groups (Saeed 2026-12-30): ONLY the new group
+    # -1003428114847 by default; the old «Meowie Gap»
+    # -1003884978618 is silent now. See _allowed_chat_ids above
+    # for the env rules (stale old-group env migrates itself,
+    # ALLOWED_CHAT_IDS replaces the list, 0 = no lock). The bot
+    # silently ignores every other group/chat.
+    allowed_chat_ids: tuple = _allowed_chat_ids()
+    # First allowed group (0 = no lock); kept for call sites and
+    # tests that need a single group id.
+    allowed_chat_id: int = allowed_chat_ids[0] if allowed_chat_ids else 0
     # Intermediary account shown in the «بانک» deposit guide.
     # Reference screenshot showed 864932348810; Saeed asked
     # 2026-12-11 to use 445566778899 instead in the clone.
@@ -182,7 +226,11 @@ class Settings:
     # is used.
     emoji_wheel: str = os.getenv("EMOJI_WHEEL", "5875360259853263196")
     # (emoji_diamond removed 2026-12-14: coin replaced diamond everywhere.)
-    emoji_fire: str = os.getenv("EMOJI_FIRE", "5424972470023104089")
+    # Saeed 2026-12-30: every 🔥 in the bot (table header, big-table
+    # announcement, game-start line, join button, team 1/2 buttons,
+    # profile biggest win) is this premium emoji — the same id as
+    # the 🃏 joker beside «کازینو», deliberately.
+    emoji_fire: str = os.getenv("EMOJI_FIRE", "5875308385238262342")
     emoji_crown: str = os.getenv("EMOJI_CROWN", "5837050654811496370")
     # Saeid 2026-12-24 sent this premium sticker for the money
     # (پول) spots only — «فقط پول‌ها» (💰/💸/💲, replaces
@@ -194,7 +242,9 @@ class Settings:
     # other money/coin spot keeps emoji_money / emoji_coin.
     emoji_balance: str = os.getenv(
         "EMOJI_BALANCE", "5823445637231814311")
-    emoji_swords: str = os.getenv("EMOJI_SWORDS", "5960625586995994541")
+    # Saeed 2026-12-30: every ⚔️ in the bot is this premium emoji
+    # (replaces 5960625586995994541).
+    emoji_swords: str = os.getenv("EMOJI_SWORDS", "5909260380886014884")
     # Coin 🪙 everywhere (buttons + texts, replacing the diamond).
     # Saeed 2026-12-14: «گفتم سکه میویی رو بزار» — the MeowieQ coin
     # he sent, custom_emoji_id 5825623013852192219. (The earlier
@@ -272,8 +322,18 @@ class Settings:
     emoji_bowling: str = os.getenv("EMOJI_BOWLING", "5929469353064931405")
     emoji_basketball: str = os.getenv("EMOJI_BASKETBALL", "5929547568714359397")
     emoji_dart: str = os.getenv("EMOJI_DART", "5832335747088130009")
+    # Saeed 2026-12-30: ⚽ penalty game premium emoji (menu button
+    # and every ⚽ in texts).
+    emoji_football: str = os.getenv(
+        "EMOJI_FOOTBALL", "5909035835700813951")
+    # Same premium ⚽ under the game key, for the playing-table
+    # «کپی ایموجی» button (emoji=game for every game).
+    emoji_penalty: str = os.getenv(
+        "EMOJI_PENALTY", "5909035835700813951")
     emoji_warning: str = os.getenv("EMOJI_WARNING", "5767342218905919987")
-    emoji_skull: str = os.getenv("EMOJI_SKULL", "5402569791758150517")
+    # Saeed 2026-12-30: every 💀 in the bot (result-panel loser line,
+    # profile «باخت») is this premium emoji.
+    emoji_skull: str = os.getenv("EMOJI_SKULL", "5872823922751185495")
     emoji_cat_grin: str = os.getenv("EMOJI_CAT_GRIN", "5429316593219811901")
     emoji_bolt: str = os.getenv("EMOJI_BOLT", "5411590687663608498")
     emoji_game: str = os.getenv("EMOJI_GAME", "5361741454685256344")

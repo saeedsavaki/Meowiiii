@@ -40,6 +40,16 @@ class BankPanel(unittest.TestCase):
         self.assertEqual(wd.style, "danger")
         self.assertEqual(wd.text, "برداشت")
         self.assertEqual(wd.icon_custom_emoji_id, premium_emoji_id("line"))
+    def test_balance_button_premium_coin_number_only(self):
+        # Saeed 2026-12-30: green balance button, premium coin
+        # 5825623013852192219 beside the number, label is only
+        # the number (no «میو پوینت»); title «💰 موجودی شما:».
+        seg = HANDLERS.split("async def balance_cmd")[1]
+        seg = seg.split("# --- بانک")[0]
+        self.assertIn('emoji="coin"', seg)
+        self.assertIn('style="success"', seg)
+        self.assertIn('"💰 موجودی شما:"', seg)
+        self.assertNotIn("میو پوینت", seg.split("keyboard =")[1])
     def test_no_copy_intermediary_on_main_panel(self):
         # Saeed 2026-12-18: copy button only in the deposit guide.
         kb = HANDLERS.split("def _bank_keyboard")[1].split("\n\n\n")[0]

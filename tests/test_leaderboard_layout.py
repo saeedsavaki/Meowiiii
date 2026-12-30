@@ -40,7 +40,7 @@ class LeaderboardLayout(unittest.TestCase):
             self.assertIn("\n\n\u200f3️⃣", text)
             # Every name line is an RTL paragraph (leading RLM) with the
             # name bidi-isolated, Persian and English alike.
-            self.assertIn("🏆 لیدربرد پیشی‌های میویی", text)
+            self.assertIn("🏆 لیدربرد پیشی‌های میویی 🐱", text)
             self.assertIn("\u2068سعید ساواکی\u2069", text)
             self.assertIn("\u2068John Smith\u2069", text)
             self.assertIn("\u2068مریم\u2069", text)
@@ -110,21 +110,21 @@ class LeaderboardLayout(unittest.TestCase):
 
     def test_category_headers_subtitles_titles(self):
         wins = services.leaderboard_winners_text(ROWS)
-        self.assertIn("🏆 شکارچی‌های برد : پیشی‌هایی که پنجولشون همیشه برنده‌ست", wins)
+        self.assertIn("🏆 شکارچی‌های برد : پیشی‌هایی که پنجولشون همیشه برنده‌ست 🐱", wins)
         for title in ("شاه‌پنجول شانس", "پیشی افسانه‌ای", "میوخل خوش‌شانس"):
             self.assertIn(title, wins)
         games = services.leaderboard_games_text(ROWS)
-        self.assertIn("🎰 پرقمارترین پیشی‌ها : پیشی‌هایی که از 🐾 پای میز جُم نمی‌خورن", games)
+        self.assertIn("🎰 پرقمارترین پیشی‌ها : پیشی‌هایی که از پای میز جُم نمی‌خورن 🐾", games)
         rich = services.leaderboard_rich_text(ROWS)
-        self.assertIn("🪙 میولدارهای میویی : پیشی‌هایی که انبار ماهی‌شون از همه پُره", rich)
+        self.assertIn("🪙 میولدارهای میویی : پیشی‌هایی که انبار ماهی‌شون از همه پُره 🐱", rich)
         for title in ("شاه‌میولدارها", "میولدارِ اعظم", "پیشیِ پول‌دارِ محله"):
             self.assertIn(title, rich)
         whales = services.leaderboard_whales_text(ROWS)
-        self.assertIn("💰 دل‌گنده‌های میز : پیشی‌هایی که بی‌ترس میوپوینت پای میز می‌ریزن", whales)
+        self.assertIn("💰 دل‌گنده‌های میز : پیشی‌هایی که بی‌ترس میوپوینت پای میز می‌ریزن 🐱", whales)
         for title in ("پادشاه ریسک‌پیشی‌ها", "میوخل دل‌گنده", "پیشی بی‌باک"):
             self.assertIn(title, whales)
         for fn in ALL:
-            self.assertIn("🏆 لیدربرد پیشی‌های میویی", fn(ROWS))
+            self.assertIn("🏆 لیدربرد پیشی‌های میویی 🐱", fn(ROWS))
 
     def test_button_icons_and_trophy_id(self):
         import pathlib
