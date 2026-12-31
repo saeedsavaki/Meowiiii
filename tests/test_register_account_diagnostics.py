@@ -18,8 +18,10 @@ PLAYER_ID = 111
 PANEL_TEXT = "بانک میویی\nشماره حساب : 100030009000\nبه نام : Mmd"
 
 
-def _user(uid=PLAYER_ID, is_bot=False, username=None):
-    return SimpleNamespace(id=uid, is_bot=is_bot, username=username)
+def _user(uid=PLAYER_ID, is_bot=False, username=None,
+          first_name=None, last_name=None):
+    return SimpleNamespace(id=uid, is_bot=is_bot, username=username,
+                           first_name=first_name, last_name=last_name)
 
 
 def _panel(sender=None, reply_from=None, text=PANEL_TEXT):
@@ -35,9 +37,10 @@ def _panel(sender=None, reply_from=None, text=PANEL_TEXT):
 class RegisterAccountDiagnostics(unittest.IsolatedAsyncioTestCase):
     async def _run(self, replied, owner=None):
         from app import handlers
-        msg = SimpleNamespace(reply_to_message=replied,
-                              chat_id=-1005798860911,
-                              reply_text=AsyncMock())
+        msg = SimpleNamespace(
+            reply_to_message=replied, chat_id=-1005798860911,
+            from_user=_user(first_name="SomeoneElse"),
+            reply_text=AsyncMock())
         update = SimpleNamespace(message=msg)
         set_account = AsyncMock(return_value=True)
         with patch.object(handlers, "_allowed_chat", return_value=True), \
@@ -88,11 +91,13 @@ class RegisterAccountDiagnostics(unittest.IsolatedAsyncioTestCase):
 
     async def test_panel_without_reply_chain(self):
         # Bot API never nests reply_to_message: a chain-less panel
-        # with no recorded owner is the unknown/old-panel case.
+        # with no recorded owner falls back to the panel name;
+        # a non-matching name rejects with its own reason.
         panel = _panel(reply_from=None)
+        panel.message_id = 555
         text, log, set_account = await self._run(panel)
-        self.assertIn("پنل قدیمیه", text)
-        self.assertIn("reason=panel_owner_unknown", log)
+        self.assertIn("نام داخل این پنل", text)
+        self.assertIn("reason=panel_name_mismatch", log)
         self.assertIn("panel_reply_present=False", log)
         set_account.assert_not_awaited()
 

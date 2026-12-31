@@ -223,21 +223,26 @@ async def on_startup(app: Application) -> None:
     await db.init_pool()
     await rds.get_redis().ping()
     log.info("Postgres + Redis connected")
-    # Bot-to-Bot Communication Mode (Bot API 10.0+): without it this
-    # bot never sees the Meowie bank bot's panel messages, so panel
-    # ownership for «ثبت حساب» can never be recorded and every
-    # registration rejects as unknown panel (Saeed 2026-12-31).
-    # Best-effort: older Bot API / failure only logs; BotFather can
-    # also enable it manually.
+    # Seeing the Meowie bank panel (Saeed 2026-12-31): an ordinary
+    # bot message in a group reaches this bot only with Bot-to-Bot
+    # Communication Mode AND (admin rights OR privacy mode off).
+    # can_communicate_with_bots alone was not enough — the panel
+    # owner mapping stayed empty after deploy. setMySettings
+    # (Bot API 10.5) can set both: can_read_all_group_messages
+    # disables privacy mode. Best-effort: failure only logs;
+    # BotFather / making the bot admin also fixes it, and the
+    # panel-name fallback in register_account_cmd covers the rest.
     try:
         await app.bot.do_api_request(
             "setMySettings",
-            api_kwargs={"can_communicate_with_bots": True})
-        log.info("Bot-to-Bot Communication Mode enabled")
+            api_kwargs={"can_communicate_with_bots": True,
+                        "can_read_all_group_messages": True})
+        log.info("Bot-to-Bot Communication Mode + privacy off")
     except Exception:
         log.exception(
-            "setMySettings can_communicate_with_bots failed; "
-            "enable Bot-to-Bot Communication Mode in BotFather")
+            "setMySettings failed; enable Bot-to-Bot Communication "
+            "Mode and turn privacy mode off in BotFather, or make "
+            "the bot a group admin")
 
 
 async def on_shutdown(app: Application) -> None:

@@ -24,8 +24,10 @@ PANEL_TEXT = ("بانک میویی\nشماره حساب : 100030009000\n"
               "به نام : Mmd\nموجودی حساب : 5,518,037")
 
 
-def _user(uid=PLAYER_ID, is_bot=False, username=None):
-    return SimpleNamespace(id=uid, is_bot=is_bot, username=username)
+def _user(uid=PLAYER_ID, is_bot=False, username=None,
+          first_name=None, last_name=None):
+    return SimpleNamespace(id=uid, is_bot=is_bot, username=username,
+                           first_name=first_name, last_name=last_name)
 
 
 def _panel(message_id=555, sender=None, reply_from=None,
@@ -73,19 +75,26 @@ class ObserveBankPanel(unittest.IsolatedAsyncioTestCase):
 
 @unittest.skipUnless(HAS_DEPS, "deps not installed")
 class RegisterViaRecordedOwner(unittest.IsolatedAsyncioTestCase):
-    async def _run(self, replied, owner=None, set_result=True):
+    async def _run(self, replied, owner=None, set_result=True,
+                   sender=None):
         from app import handlers
-        msg = SimpleNamespace(reply_to_message=replied,
-                              chat_id=CHAT_ID,
-                              reply_text=AsyncMock())
+        msg = SimpleNamespace(
+            reply_to_message=replied, chat_id=CHAT_ID,
+            from_user=sender or _user(first_name="SomeoneElse"),
+            reply_text=AsyncMock())
         set_account = AsyncMock(return_value=set_result)
+        self.record_owner = AsyncMock()
         with patch.object(handlers, "_allowed_chat",
                           return_value=True), \
                 patch.object(handlers, "_ensure_user",
                              AsyncMock(return_value={
-                                 "telegram_id": PLAYER_ID})), \
+                                 "telegram_id": PLAYER_ID,
+                                 "username": None,
+                                 "first_name": "SomeoneElse"})), \
                 patch.object(handlers.db, "set_bank_account",
                              set_account), \
+                patch.object(handlers.db, "record_bank_panel_owner",
+                             self.record_owner), \
                 patch.object(handlers.db, "bank_panel_owner",
                              AsyncMock(return_value=owner)):
             await handlers.register_account_cmd(
@@ -106,12 +115,57 @@ class RegisterViaRecordedOwner(unittest.IsolatedAsyncioTestCase):
         set_account.assert_not_awaited()
         self.assertIn("ریپلای به پیام خودت نیست", text)
 
-    async def test_unknown_old_panel_rejected_with_fresh_guide(self):
+    async def test_unknown_panel_name_mismatch_rejected(self):
+        # No recorded owner and the «به نام» line (Mmd) does not
+        # match this player: still rejected, nothing registered.
         text, set_account = await self._run(
             _panel(reply_from=None), owner=None)
         set_account.assert_not_awaited()
-        self.assertIn("پنل قدیمیه", text)
+        self.assertIn("نام داخل این پنل", text)
         self.assertIn("بانک میویی", text)
+
+    async def test_unknown_panel_name_fallback_registers(self):
+        # Bot never saw the panel arrive (privacy/bot-to-bot), so
+        # no owner mapping; panel name matches the player exactly.
+        text, set_account = await self._run(
+            _panel(reply_from=None), owner=None,
+            sender=_user(first_name="Mmd"))
+        set_account.assert_awaited_once_with(
+            PLAYER_ID, "100030009000")
+        self.assertIn("ثبت شد", text)
+        self.record_owner.assert_awaited_once_with(
+            CHAT_ID, 555, PLAYER_ID)
+
+    async def test_unknown_panel_username_fallback_registers(self):
+        text, set_account = await self._run(
+            _panel(reply_from=None), owner=None,
+            sender=_user(username="mmd"))
+        set_account.assert_awaited_once_with(
+            PLAYER_ID, "100030009000")
+        self.assertIn("ثبت شد", text)
+
+    async def test_fallback_fake_bank_bot_rejected(self):
+        text, set_account = await self._run(
+            _panel(reply_from=None,
+                   sender=_user(888, True, "SomeOtherBot")),
+            owner=None, sender=_user(first_name="Mmd"))
+        set_account.assert_not_awaited()
+        self.assertIn("بات بانک مجاز نیست", text)
+
+    async def test_fallback_account_of_another_player_rejected(self):
+        text, _ = await self._run(
+            _panel(reply_from=None), owner=None, set_result=False,
+            sender=_user(first_name="Mmd"))
+        self.assertIn("قبلاً برای یه بازیکن دیگه ثبت شده", text)
+
+    async def test_recorded_other_owner_not_rescued_by_name(self):
+        # Mapping says the panel belongs to 222; even a matching
+        # name must not override recorded ownership.
+        text, set_account = await self._run(
+            _panel(reply_from=None), owner=222,
+            sender=_user(first_name="Mmd"))
+        set_account.assert_not_awaited()
+        self.assertIn("ریپلای به پیام خودت نیست", text)
 
     async def test_duplicate_registration_same_player_ok(self):
         for _ in range(2):

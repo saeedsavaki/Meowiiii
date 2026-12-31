@@ -2762,6 +2762,61 @@ def _account_from_panel(panel_text: str) -> str | None:
     return max(pool, key=len)
 
 
+def _norm_person_name(value) -> str:
+    """Normalise a display name/username for panel-name matching."""
+    text = str(value or "").strip().lstrip("@")
+    text = (text.replace("ي", "ی").replace("ك", "ک")
+            .replace("\u200c", " ").replace("\u200f", " ")
+            .replace("\u200e", " "))
+    # Keep letters/digits/underscore only: emoji and punctuation in
+    # a Telegram display name must not break an exact name match.
+    text = "".join(ch if (ch.isalnum() or ch == "_") else " "
+                   for ch in text)
+    return " ".join(text.split()).casefold()
+
+
+def _panel_owner_name(panel_text: str) -> str | None:
+    """Name on the «به نام: ...» line of a Meowie bank panel."""
+    for line in panel_text.splitlines():
+        if "به نام" not in line:
+            continue
+        for sep in (":", "："):
+            if sep in line:
+                name = line.split(sep, 1)[1].strip()
+                return name or None
+        name = line.split("به نام", 1)[1].strip(" :：")
+        return name or None
+    return None
+
+
+def _panel_name_matches_player(panel_text: str, msg, user: dict) -> bool:
+    """Fallback ownership proof when the panel was never observed.
+
+    Saeed 2026-12-31: after deploy the panel-owner mapping was
+    still empty — this bot may simply never see the bank bot's
+    messages (privacy mode / bot-to-bot communication / not
+    admin), so _observe_bank_panel never fires. The reply itself
+    still carries the full panel text from a whitelisted bank
+    bot, and the panel names its owner («به نام: Mmd»). Accept
+    only an exact normalised match against this player's first
+    name, full name or username; anything else rejects.
+    """
+    panel_name = _norm_person_name(_panel_owner_name(panel_text))
+    if not panel_name:
+        return False
+    sender = getattr(msg, "from_user", None)
+    first = getattr(sender, "first_name", None) or user.get("first_name")
+    last = getattr(sender, "last_name", None)
+    candidates = {
+        _norm_person_name(first),
+        _norm_person_name(f"{first or ''} {last or ''}"),
+        _norm_person_name(getattr(sender, "username", None)
+                          or user.get("username")),
+    }
+    candidates.discard("")
+    return panel_name in candidates
+
+
 def _is_register_account_command(text: str) -> bool:
     """«ثبت حساب» family, tolerant of typing variants.
 
@@ -2847,16 +2902,25 @@ async def register_account_cmd(update: Update,
             is not None:
         _owner = await db.bank_panel_owner(
             int(msg.chat_id), int(replied.message_id))
-    if not _chain_ok and _owner != int(user["telegram_id"]):
-        # Unknown panel (e.g. posted before this fix deployed, so
-        # its ownership was never recorded) gets its own message:
-        # one fresh «بانک میویی» panel fixes it permanently.
+    panel_text = replied.text or replied.caption or ""
+    # Fallback (Saeed 2026-12-31): if this bot never saw the bank
+    # panel arrive (privacy mode / bot-to-bot communication off /
+    # not admin), no owner mapping exists and registration must
+    # not dead-end. A whitelisted bank panel whose «به نام» line
+    # exactly matches this player's name/username, replied to by
+    # that player, is accepted; account uniqueness is still
+    # enforced by db.set_bank_account below. A panel recorded for
+    # ANOTHER player is never rescued by the name fallback.
+    _name_ok = (_owner is None and not _chain_ok
+                and _panel_name_matches_player(panel_text, msg, user))
+    if not _chain_ok and not _name_ok \
+            and _owner != int(user["telegram_id"]):
         await _reject(
-            "panel_owner_unknown" if _owner is None
+            "panel_name_mismatch" if _owner is None
             else "panel_not_reply_to_player",
-            ("❌ این پنل قدیمیه و مالکش رو نمی‌شناسم؛ یه بار دیگه "
-             "«بانک میویی» بفرست و روی پنل تازه‌ای که میاد "
-             "ریپلای بزن."
+            ("❌ نام داخل این پنل بانک با اسم یا یوزرنیم تو "
+             "نمی‌خونه؛ اول «بانک میویی» رو بفرست، بعد روی پنلی "
+             "که در جواب خودت اومد ریپلای بزن."
              if _owner is None else
              "❌ این پنل بانک ریپلای به پیام خودت نیست؛ اول "
              "«بانک میویی» رو بفرست، بعد روی پنلی که در جواب "
@@ -2869,9 +2933,10 @@ async def register_account_cmd(update: Update,
             panel_owner_known=_owner is not None,
             panel_owner_matches_player=bool(
                 _owner is not None
-                and _owner == int(user["telegram_id"])))
+                and _owner == int(user["telegram_id"])),
+            panel_name_present=_panel_owner_name(panel_text)
+            is not None)
         return
-    panel_text = replied.text or replied.caption or ""
     account = _account_from_panel(panel_text) if panel_text else None
     if account is None:
         await _reject(
@@ -2885,6 +2950,12 @@ async def register_account_cmd(update: Update,
         err = "❌ این شماره حساب قبلاً برای یه بازیکن دیگه ثبت شده."
         await msg.reply_text(err, entities=_ents(err))
         return
+    if _name_ok and getattr(replied, "message_id", None) is not None:
+        # Remember this panel's owner so the next registration
+        # uses the recorded mapping, not the name fallback.
+        await db.record_bank_panel_owner(
+            int(msg.chat_id), int(replied.message_id),
+            int(user["telegram_id"]))
     # Saeed 2026-12-12 ~09:24: show the registering player's own
     # account number in the confirmation.
     await msg.reply_text(
