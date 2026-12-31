@@ -105,7 +105,7 @@ class Settings:
     # There is deliberately no MAX_ENTRY setting anymore.
     # Payout split, from the finished-game screenshot:
     # winner 90%, commission («حق واسطه») 10% of the pot.
-    commission_percent: int = _int("COMMISSION_PERCENT", 10)
+    commission_percent: int = min(100, max(0, _int("COMMISSION_PERCENT", 10)))
     # میو پوینت transfer between players (Saeed, 2026-12-12 ~08:48
     # Tehran, from a Meo Love Casino screenshot): reply to the
     # recipient's message with «انتقال میو پوینت 10م» (10م =
@@ -116,7 +116,7 @@ class Settings:
     # amount (screenshot: 10,000,000 + 1,000,000 fee = 11,000,000
     # deducted from the sender).
     transfer_min: int = _int("TRANSFER_MIN", 1)
-    transfer_fee_percent: int = _int("TRANSFER_FEE_PERCENT", 10)
+    transfer_fee_percent: int = min(100, max(0, _int("TRANSFER_FEE_PERCENT", 10)))
     # Withdrawal fee: FIXED at 250,000 میو پوینت for every
     # withdrawal (Saeed, 2026-12-17 ~15:51 Tehran: the fee is
     # 250,000 everywhere, no other value anywhere). Not settable

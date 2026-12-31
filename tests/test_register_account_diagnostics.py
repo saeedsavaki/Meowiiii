@@ -103,7 +103,7 @@ class RegisterAccountDiagnostics(unittest.IsolatedAsyncioTestCase):
 
     async def test_account_not_in_panel(self):
         panel = _panel(reply_from=_user(),
-                       text="بانک میویی\nشماره حساب : 123")
+                       text="بانک میویی\nشماره حساب : 123\nبه نام : Mmd")
         text, log, set_account = await self._run(panel)
         self.assertIn("از متن پنل بانک پیدا نکردم", text)
         self.assertIn("reason=account_not_in_panel", log)

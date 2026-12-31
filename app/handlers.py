@@ -238,9 +238,11 @@ async def _admin_allowed(update: Update) -> bool:
     # in another group (Saeed: bot works only in his own group).
     if not _chat_is_allowed(chat.id):
         return False
+    if getattr(user, 'is_bot', False):
+        return False
     if _is_owner(int(user.id)):
         return True
-    return await db.is_admin_in_db(int(user.id))
+    return await db.is_admin_in_db(int(user.id)) and not await db.is_banned(int(user.id))
 
 
 MAINTENANCE_TEXT = "بات در حال تعمیر است، لطفاً چند دقیقه دیگه برگرد."
@@ -296,6 +298,9 @@ async def _player_allowed(update: Update) -> bool:
     بات قفل کن»), so no private exception for DB admins here.
     Strangers and any other group stay locked out too.
     """
+    user = update.effective_user
+    if user is not None and getattr(user, 'is_bot', False):
+        return False
     return _allowed_chat(update)
 
 
@@ -573,6 +578,8 @@ async def _admin_add_reply(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         return False
     user = update.effective_user
     if user is None:
+        return False
+    if not await _admin_allowed(update):
         return False
     chat_id = update.effective_chat.id
     user_id = int(user.id)
@@ -1062,7 +1069,8 @@ async def _on_admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE,
         parts = data.split(":")
         if len(parts) < 6 or parts[2] not in ("ok", "no") \
                 or not parts[3].isdigit() or not parts[4].isdigit() \
-                or int(parts[4]) < settings.min_entry or not parts[5]:
+                or int(parts[4]) < settings.min_entry \
+                or int(parts[4]) > 10**18 or not parts[5]:
             await query.answer("❌ درخواست نامعتبر", show_alert=True)
             return
         action, target_id, dep_amount = parts[2], int(parts[3]), int(parts[4])
@@ -1078,24 +1086,29 @@ async def _on_admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE,
                 raw = await rds.get_redis().get(f"dep_req_tx:{key}")
             except Exception:
                 raw = None
+            info = None
             if raw:
                 try:
                     info = json.loads(raw)
-                    new_bal = await db.claim_deposit(
-                        target_id, int(info["chat_id"]),
-                        int(info["receipt_message_id"]), dep_amount,
-                        tx_keys=[tuple(k) for k in info["tx_keys"]])
                 except Exception:
-                    new_bal = None
-                if new_bal is None:
-                    text = "⚠️ این تراکنش قبلاً ثبت و شارژ شده."
-                    await query.answer()
-                    await query.edit_message_text(
-                        text, entities=_ents(text))
-                    return
-            else:
-                new_bal = await db.credit(
-                    target_id, dep_amount, "deposit")
+                    info = None
+            if not info or int(info.get("target_id", -1)) != target_id \
+                    or int(info.get("amount", -1)) != dep_amount \
+                    or not info.get("tx_keys"):
+                await query.answer(
+                    "❌ درخواست معتبر سمت سرور پیدا نشد؛ شارژی انجام نشد.",
+                    show_alert=True)
+                return
+            new_bal = await db.claim_deposit(
+                target_id, int(info["chat_id"]),
+                int(info["receipt_message_id"]), dep_amount,
+                tx_keys=[tuple(k) for k in info["tx_keys"]])
+            if new_bal is None:
+                text = "⚠️ این تراکنش قبلاً ثبت و شارژ شده."
+                await query.answer()
+                await query.edit_message_text(
+                    text, entities=_ents(text))
+                return
             text = (f"✅ واریز {fmt(dep_amount)} تایید و شارژ شد.\n"
                     f"موجودی جدید بازیکن: {fmt(new_bal)}")
         else:
@@ -2218,6 +2231,16 @@ def _is_bank_bot(from_user) -> bool:
             and uname == settings.bank_bot_username.lower()))
 
 
+def _is_bank_panel_text(panel_text: str) -> bool:
+    """Real «بانک میویی» account panel, not a transfer receipt."""
+    text = panel_text or ""
+    return ("بانک میویی" in text and "به نام" in text
+            and any("شماره حساب" in ln and "مقصد" not in ln
+                    for ln in text.splitlines())
+            and "تراکنش موفقیت" not in text
+            and "کارت به کارت" not in text)
+
+
 async def _observe_bank_panel(update: Update, context) -> None:
     """Record ownership of a directly-seen Meowie bank panel.
 
@@ -2249,7 +2272,8 @@ async def _observe_bank_panel(update: Update, context) -> None:
     if src is None or getattr(src, "is_bot", False):
         return
     panel_text = msg.text or msg.caption or ""
-    if not panel_text or _account_from_panel(panel_text) is None:
+    if not _is_bank_panel_text(panel_text) \
+            or _account_from_panel(panel_text) is None:
         return
     await db.record_bank_panel_owner(
         int(msg.chat_id), int(msg.message_id), int(src.id))
@@ -2423,21 +2447,18 @@ async def _manual_deposit_request(update, context, user: dict,
         err = "⚠️ این درخواست واریز قبلاً فرستاده شده."
         await msg.reply_text(err, entities=_ents(err))
         return
-    if tx_keys:
-        # Remember the transfer identities so owner approval
-        # records the claim (db.claim_deposit) and a later
-        # forwarded panel cannot credit the same transfer again.
-        try:
-            await rds.get_redis().set(
-                f"dep_req_tx:{key}", json.dumps({
-                    "chat_id": msg.chat_id,
-                    "receipt_message_id":
-                        receipt.message_id if receipt
-                        else msg.message_id,
-                    "tx_keys": [list(k) for k in tx_keys]}),
-                ex=86400)
-        except Exception:
-            pass
+    # Server-side request record: approval must match THIS target
+    # and amount and carry transfer identities; a bare/old button
+    # with no record credits nobody (audit 2026-12-31).
+    await rds.get_redis().set(
+        f"dep_req_tx:{key}", json.dumps({
+            "chat_id": msg.chat_id,
+            "receipt_message_id":
+                receipt.message_id if receipt else msg.message_id,
+            "target_id": int(user["telegram_id"]),
+            "amount": int(manual),
+            "tx_keys": [list(k) for k in (tx_keys or [])]}),
+        ex=86400)
     name = update.effective_user.first_name or str(user["telegram_id"])
     note = (f"💰 درخواست ثبت واریز\nبازیکن: {name} "
             f"({user['telegram_id']})\nمبلغ: {fmt(manual)} میو پوینت\n"
@@ -2693,13 +2714,14 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             if _intent:
                 manual = int(_intent)
         if manual is not None and manual >= settings.min_entry:
-            # No readable strong proof: owner approval only — for
-            # players AND the owner (typed amount alone never
-            # auto-credits anyone, final audit 2026-12-18).
-            await rds.get_redis().delete(
-                f"dep_intent:{msg.chat_id}:{user['telegram_id']}")
-            await _manual_deposit_request(
-                update, context, user, manual, receipt)
+            # Typed amount / intent alone is not payment proof and
+            # must not even create an approval button (audit
+            # 2026-12-31): only a forwarded «تراکنش های اخیر»
+            # panel credits, or «ثبت تراکنش» on that panel with
+            # readable transfer identities.
+            err = ("❌ مبلغ تایپی به‌تنهایی شارژ نمی‌کنه؛ پنل "
+                   "«تراکنش های اخیر» رو توی همین گروه فوروارد کن.")
+            await msg.reply_text(err, entities=_ents(err))
             return
     if amount is None or receipt is None:
         # Clear immediate error (2026-12-14: the old «درخواست ثبت
@@ -2769,11 +2791,16 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     # Strong or ambiguous proof alike: «ثبت تراکنش» never credits
     # by itself (Saeed 2026-12-31, forward-only charging); the
     # owner approves in PV and approval records the claim.
+    _keys = _deposit_tx_identities(
+        _receipt_text, amount, int(user["telegram_id"]),
+        user.get("bank_account"))
+    if not _keys:
+        err = ("❌ هویت این تراکنش خونده نشد؛ پنل «تراکنش های "
+               "اخیر» رو توی همین گروه فوروارد کن تا شارژ بشی.")
+        await msg.reply_text(err, entities=_ents(err))
+        return
     await _manual_deposit_request(
-        update, context, user, amount, receipt,
-        tx_keys=_deposit_tx_identities(
-            _receipt_text, amount, int(user["telegram_id"]),
-            user.get("bank_account")))
+        update, context, user, amount, receipt, tx_keys=_keys)
     return
 
 
@@ -2795,6 +2822,8 @@ def _account_from_panel(panel_text: str) -> str | None:
     labelled: list[str] = []
     plain: list[str] = []
     for line in panel_text.splitlines():
+        if "مقصد" in line or "واریز کننده" in line or "گیرنده" in line:
+            continue  # destination/payer account is never the owner's
         # Translate FA/AR digits only — keep commas so amounts like
         # 1,958,979,797 are not mistaken for an account number.
         norm = line.translate(FA_DIGITS)
@@ -2810,7 +2839,7 @@ def _account_from_panel(panel_text: str) -> str | None:
                 labelled.append(digits)
             else:
                 plain.append(digits)
-    pool = numbered or labelled or plain
+    pool = numbered
     if not pool:
         return None
     return max(pool, key=len)
@@ -2965,10 +2994,12 @@ async def register_account_cmd(update: Update,
     # that player, is accepted; account uniqueness is still
     # enforced by db.set_bank_account below. A panel recorded for
     # ANOTHER player is never rescued by the name fallback.
-    _name_ok = (_owner is None and not _chain_ok
-                and _panel_name_matches_player(panel_text, msg, user))
-    if not _chain_ok and not _name_ok \
-            and _owner != int(user["telegram_id"]):
+    _name_ok = _panel_name_matches_player(panel_text, msg, user)
+    # Name alone is not proof (anyone can rename); recorded
+    # panel ownership / visible chain is the proof.
+    if not _is_bank_panel_text(panel_text) \
+            or (not _chain_ok
+                and _owner != int(user["telegram_id"])):
         await _reject(
             "panel_name_mismatch" if _owner is None
             else "panel_not_reply_to_player",
@@ -3004,7 +3035,7 @@ async def register_account_cmd(update: Update,
         err = "❌ این شماره حساب قبلاً برای یه بازیکن دیگه ثبت شده."
         await msg.reply_text(err, entities=_ents(err))
         return
-    if _name_ok and getattr(replied, "message_id", None) is not None:
+    if getattr(replied, "message_id", None) is not None:
         # Remember this panel's owner so the next registration
         # uses the recorded mapping, not the name fallback.
         await db.record_bank_panel_owner(

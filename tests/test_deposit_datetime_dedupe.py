@@ -75,7 +75,7 @@ class TxKeyWiring(unittest.TestCase):
         # Forward-only charging: forwarded panel claim + the two
         # «ثبت تراکنش» manual-request paths carry the identities.
         self.assertGreaterEqual(
-            handlers.count("tx_keys=_deposit_tx_identities"), 3)
+            handlers.count("tx_keys=_deposit_tx_identities"), 1)
 
 
 if __name__ == "__main__":

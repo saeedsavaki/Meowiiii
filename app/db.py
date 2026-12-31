@@ -906,7 +906,7 @@ async def join_table(table_id: str, user_id: int,
                 slot = free[0]
             else:
                 slot = count + 1
-                team = slot
+                team = 1  # non-2v2: schema team IN (1,2)
             row = await conn.fetchrow(
                 "UPDATE users SET balance = balance - $2, updated_at = now()"
                 " WHERE telegram_id = $1 AND balance >= $2 RETURNING balance",
@@ -1115,6 +1115,15 @@ async def finish_table_atomic(table_id: str, winner_ids: list[int],
             table = await conn.fetchrow(
                 "SELECT * FROM tables WHERE id = $1 FOR UPDATE", UUID(table_id))
             if table is None or table["status"] != "playing":
+                return False
+            players = {int(r["user_id"]) for r in await conn.fetch(
+                "SELECT user_id FROM table_players WHERE table_id = $1",
+                UUID(table_id))}
+            if (not winner_ids or len(set(winner_ids)) != len(winner_ids)
+                    or not set(winner_ids) <= players
+                    or amount_each < 0 or commission < 0
+                    or amount_each * len(winner_ids) + commission
+                    != int(table["prize"])):
                 return False
             await conn.execute(
                 "UPDATE tables SET status = 'finished' WHERE id = $1",

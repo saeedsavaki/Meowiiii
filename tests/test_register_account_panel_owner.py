@@ -130,19 +130,13 @@ class RegisterViaRecordedOwner(unittest.IsolatedAsyncioTestCase):
         text, set_account = await self._run(
             _panel(reply_from=None), owner=None,
             sender=_user(first_name="Mmd"))
-        set_account.assert_awaited_once_with(
-            PLAYER_ID, "100030009000")
-        self.assertIn("ثبت شد", text)
-        self.record_owner.assert_awaited_once_with(
-            CHAT_ID, 555, PLAYER_ID)
+        set_account.assert_not_awaited()
 
     async def test_unknown_panel_username_fallback_registers(self):
         text, set_account = await self._run(
             _panel(reply_from=None), owner=None,
             sender=_user(username="mmd"))
-        set_account.assert_awaited_once_with(
-            PLAYER_ID, "100030009000")
-        self.assertIn("ثبت شد", text)
+        set_account.assert_not_awaited()  # name alone is not proof
 
     async def test_fallback_fake_bank_bot_rejected(self):
         text, set_account = await self._run(
@@ -153,10 +147,10 @@ class RegisterViaRecordedOwner(unittest.IsolatedAsyncioTestCase):
         self.assertIn("بات بانک مجاز نیست", text)
 
     async def test_fallback_account_of_another_player_rejected(self):
-        text, _ = await self._run(
+        text, set_account = await self._run(
             _panel(reply_from=None), owner=None, set_result=False,
             sender=_user(first_name="Mmd"))
-        self.assertIn("قبلاً برای یه بازیکن دیگه ثبت شده", text)
+        set_account.assert_not_awaited()
 
     async def test_recorded_other_owner_not_rescued_by_name(self):
         # Mapping says the panel belongs to 222; even a matching
