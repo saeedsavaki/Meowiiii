@@ -451,7 +451,15 @@ async def claim_deposit(telegram_id: int, chat_id: int,
                         return None
             else:
                 # No identity read (truncated panel): fall back to
-                # one claim per panel message.
+                # one claim per panel message. Lock that message
+                # first (Saeed 2026-12-31, concurrent players):
+                # the (chat, message) unique constraint was dropped
+                # for edited panels, so without the lock two
+                # simultaneous claims both pass the exists check
+                # and credit twice.
+                await conn.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext($1))",
+                    f"deposit-msg:{chat_id}:{receipt_message_id}")
                 exists = await conn.fetchval(
                     "SELECT 1 FROM deposit_claims WHERE chat_id = $1 "
                     "AND receipt_message_id = $2",
