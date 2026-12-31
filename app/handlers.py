@@ -2559,6 +2559,18 @@ async def _auto_charge_receipt(update: Update,
         tx_limit=_deposit_tx_identity(msg.text, amount,
                                       int(user["telegram_id"]))[1])
     if new_balance is None:
+        if _entries:
+            # Saeed 2026-12-31: already charged and the source
+            # owner triggers «تراکنش های اخیر» again -> say so.
+            # Intent match above proves the owner triggered it;
+            # another player's tap never reaches here.
+            try:
+                await rds.get_redis().delete(
+                    f"dep_intent:{msg.chat_id}:{user['telegram_id']}")
+            except Exception:
+                pass
+            err = "⚠️ این تراکنش قبلاً ثبت و شارژ شده."
+            await msg.reply_text(err, entities=_ents(err))
         return True  # already charged (manual claim beat us)
     text = ("✅ واریزت درجا ثبت و شارژ شد 🪙\n"
             f"💰 مبلغ واریز: {fmt(amount)} میو پوینت\n"
@@ -2622,6 +2634,13 @@ async def _claim_receipt_reply(update: Update,
         tx_limit=_deposit_tx_identity(receipt.text or "", amount,
                                       int(user["telegram_id"]))[1])
     if new_balance is None:
+        if _panel_entries(receipt.text or ""):
+            # Saeed 2026-12-31: replying again on an already
+            # charged «تراکنش های اخیر» panel says so (proof
+            # above already fixed actor = source owner).
+            err = "⚠️ این تراکنش قبلاً ثبت و شارژ شده."
+            await msg.reply_text(err, entities=_ents(err))
+            return True
         return False
     text = ("✅ واریزت درجا ثبت و شارژ شد 🪙\n"
             f"💰 مبلغ واریز: {fmt(amount)} میو پوینت\n"

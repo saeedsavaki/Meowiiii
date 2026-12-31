@@ -143,7 +143,7 @@ class StrictTriggerAndDestination(unittest.IsolatedAsyncioTestCase):
     «تراکنش های اخیر» credits nobody; another destination
     credits nobody, in every path."""
 
-    async def _auto(self, panel, intent_uid):
+    async def _auto(self, panel, intent_uid, claim_result=1):
         import app.handlers as h
         users = {"334455667788": {"telegram_id": 111,
                                   "bank_account": "334455667788"}}
@@ -155,7 +155,7 @@ class StrictTriggerAndDestination(unittest.IsolatedAsyncioTestCase):
         async def claim(uid, chat, mid, amount, tx_key=None,
                         tx_limit=1):
             credited["uid"] = uid
-            return 1
+            return claim_result
 
         async def not_banned(uid):
             return False
@@ -215,7 +215,7 @@ class StrictTriggerAndDestination(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(rules.deposit_receipt_amount(
             OTHER_DEST_PANEL, "445566778899"))
 
-    async def _reply_claim(self, panel, actor_id, actor_account):
+    async def _reply_claim(self, panel, actor_id, actor_account, claim_result=1):
         import app.handlers as h
         credited = {}
 
@@ -227,7 +227,7 @@ class StrictTriggerAndDestination(unittest.IsolatedAsyncioTestCase):
                         tx_limit=1):
             credited["uid"] = uid
             credited["amount"] = amount
-            return 1
+            return claim_result
 
         async def not_banned(uid):
             return False
@@ -284,7 +284,7 @@ class StrictTriggerAndDestination(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(credited, {})
         self.assertEqual(self.replies, [])
 
-    async def _forward(self, panel, actor_id, actor_account):
+    async def _forward(self, panel, actor_id, actor_account, claim_result=1):
         import app.handlers as h
         credited = {}
 
@@ -295,7 +295,7 @@ class StrictTriggerAndDestination(unittest.IsolatedAsyncioTestCase):
         async def claim(uid, chat, mid, amount, tx_key=None,
                         tx_limit=1):
             credited["uid"] = uid
-            return 1
+            return claim_result
 
         async def not_banned(uid):
             return False
@@ -341,5 +341,39 @@ class StrictTriggerAndDestination(unittest.IsolatedAsyncioTestCase):
         ok, credited = await self._forward(
             OTHER_DEST_PANEL, 111, "334455667788")
         self.assertTrue(ok)  # handled silently, no reply
+        self.assertEqual(credited, {})
+        self.assertEqual(self.replies, [])
+
+
+DUP = "⚠️ این تراکنش قبلاً ثبت و شارژ شده."
+
+
+class DuplicatePanelChargeMessage(StrictTriggerAndDestination):
+    """Saeed 2026-12-31: already charged, trying again from
+    «تراکنش های اخیر» must say the duplicate message in every
+    path (auto / reply / forward)."""
+
+    async def test_duplicate_auto_says_already_charged(self):
+        ok, _ = await self._auto(SAEED_PANEL, intent_uid=111,
+                                 claim_result=None)
+        self.assertTrue(ok)
+        self.assertEqual(self.replies, [DUP])
+
+    async def test_duplicate_reply_says_already_charged(self):
+        ok, _ = await self._reply_claim(
+            SAEED_PANEL, 111, "334455667788", claim_result=None)
+        self.assertTrue(ok)
+        self.assertEqual(self.replies, [DUP])
+
+    async def test_duplicate_forward_says_already_charged(self):
+        ok, _ = await self._forward(
+            SAEED_PANEL, 111, "334455667788", claim_result=None)
+        self.assertTrue(ok)
+        self.assertEqual(self.replies, [DUP])
+
+    async def test_duplicate_other_trigger_stays_silent_auto(self):
+        ok, credited = await self._auto(SAEED_PANEL, intent_uid=None,
+                                        claim_result=None)
+        self.assertFalse(ok)
         self.assertEqual(credited, {})
         self.assertEqual(self.replies, [])
