@@ -2728,24 +2728,68 @@ async def register_account_cmd(update: Update,
     if user is None:
         return
     replied = msg.reply_to_message
-    panel_text = ""
+
+    async def _reject(reason: str, text: str, **fields) -> None:
+        # Diagnostic only (Saeed 2026-12-31): each rejected
+        # condition gets its own user message and log reason, so
+        # a failed «ثبت حساب» says exactly which check failed.
+        # Security behaviour is unchanged; the full account
+        # number is never logged.
+        detail = " ".join(f"{k}={v}" for k, v in fields.items())
+        log.warning(
+            "register_account rejected reason=%s user_id=%s "
+            "chat_id=%s %s", reason, user["telegram_id"],
+            getattr(msg, "chat_id", None), detail)
+        full = text + "\n\n" + services.CHANGE_ACCOUNT_GUIDE_TEXT
+        await msg.reply_text(full, entities=_ents(full))
+
+    if replied is None:
+        await _reject(
+            "no_reply",
+            "❌ این دستور ریپلای روی پنل بانک نیست؛ روی پنل "
+            "«بانک میویی» ریپلای بزن و دوباره بفرست.")
+        return
+    if not _is_bank_bot(replied.from_user):
+        _sender = replied.from_user
+        _seen = (getattr(_sender, "username", "") or "").lstrip("@")
+        await _reject(
+            "panel_sender_not_bank_bot",
+            "❌ فرستنده این پنل بات بانک مجاز نیست"
+            + (f" (@{_seen})" if _seen else "")
+            + "؛ پنل باید از بات بانک میویی باشه.",
+            seen_username=_seen or "-",
+            sender_is_bot=bool(getattr(_sender, "is_bot", False)),
+            bank_bot_username_set=bool(settings.bank_bot_username))
+        return
     # SECURITY (final audit 2026-12-18): only a real Meowie bank
     # panel that visibly replies to THIS player counts. No reply
     # chain = ownership unproven: replying to another player's
     # panel (or a chain-less one) could register their account
     # number and then claim their deposits.
     _src = getattr(getattr(replied, "reply_to_message", None),
-                   "from_user", None) if replied is not None else None
-    if replied is not None and _is_bank_bot(replied.from_user) \
-            and _src is not None and not _src.is_bot \
-            and int(_src.id) == int(user["telegram_id"]):
-        panel_text = replied.text or replied.caption or ""
+                   "from_user", None)
+    if _src is None or _src.is_bot \
+            or int(_src.id) != int(user["telegram_id"]):
+        await _reject(
+            "panel_not_reply_to_player",
+            "❌ این پنل بانک ریپلای به پیام خودت نیست؛ اول "
+            "«بانک میویی» رو بفرست، بعد روی پنلی که در جواب "
+            "خودت اومد ریپلای بزن.",
+            panel_reply_present=_src is not None,
+            panel_reply_is_bot=bool(getattr(_src, "is_bot", False)),
+            panel_reply_matches_player=bool(
+                _src is not None
+                and int(_src.id) == int(user["telegram_id"])))
+        return
+    panel_text = replied.text or replied.caption or ""
     account = _account_from_panel(panel_text) if panel_text else None
     if account is None:
-        await msg.reply_text(
-            "❌ شماره حسابت رو از پنل بانک پیدا نکردم.\n\n"
-            + services.CHANGE_ACCOUNT_GUIDE_TEXT, entities=_ents("❌ شماره حسابت رو از پنل بانک پیدا نکردم.\n\n"
-            + services.CHANGE_ACCOUNT_GUIDE_TEXT))
+        await _reject(
+            "account_not_in_panel",
+            "❌ شماره حسابت رو از متن پنل بانک پیدا نکردم؛ "
+            "یه پنل تازه با «بانک میویی» بگیر و روی همون "
+            "ریپلای بزن.",
+            panel_text_len=len(panel_text))
         return
     if not await db.set_bank_account(int(user["telegram_id"]), account):
         err = "❌ این شماره حساب قبلاً برای یه بازیکن دیگه ثبت شده."
