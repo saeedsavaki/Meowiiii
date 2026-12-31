@@ -33,7 +33,7 @@ def _panel(sender=None, reply_from=None, text=PANEL_TEXT):
 
 @unittest.skipUnless(HAS_DEPS, "deps not installed")
 class RegisterAccountDiagnostics(unittest.IsolatedAsyncioTestCase):
-    async def _run(self, replied):
+    async def _run(self, replied, owner=None):
         from app import handlers
         msg = SimpleNamespace(reply_to_message=replied,
                               chat_id=-1005798860911,
@@ -46,6 +46,8 @@ class RegisterAccountDiagnostics(unittest.IsolatedAsyncioTestCase):
                                  "telegram_id": PLAYER_ID})), \
                 patch.object(handlers.db, "set_bank_account",
                              set_account), \
+                patch.object(handlers.db, "bank_panel_owner",
+                             AsyncMock(return_value=owner)), \
                 self.assertLogs("meowie-bot-casino",
                                 level="WARNING") as logs:
             await handlers.register_account_cmd(update, None)
@@ -77,16 +79,20 @@ class RegisterAccountDiagnostics(unittest.IsolatedAsyncioTestCase):
 
     async def test_panel_not_reply_to_player(self):
         panel = _panel(reply_from=_user(222))  # another player
-        text, log, set_account = await self._run(panel)
+        panel.message_id = 555
+        text, log, set_account = await self._run(panel, owner=222)
         self.assertIn("ریپلای به پیام خودت نیست", text)
         self.assertIn("reason=panel_not_reply_to_player", log)
         self.assertIn("panel_reply_matches_player=False", log)
         set_account.assert_not_awaited()
 
     async def test_panel_without_reply_chain(self):
+        # Bot API never nests reply_to_message: a chain-less panel
+        # with no recorded owner is the unknown/old-panel case.
         panel = _panel(reply_from=None)
         text, log, set_account = await self._run(panel)
-        self.assertIn("ریپلای به پیام خودت نیست", text)
+        self.assertIn("پنل قدیمیه", text)
+        self.assertIn("reason=panel_owner_unknown", log)
         self.assertIn("panel_reply_present=False", log)
         set_account.assert_not_awaited()
 

@@ -186,6 +186,21 @@ CREATE TABLE IF NOT EXISTS banned_users (
     banned_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Bank-panel ownership (Saeed 2026-12-31): Telegram Bot API never
+-- nests reply_to_message, so a player's «ثبت حساب» reply to the
+-- Meowie panel arrives WITHOUT the panel's own reply chain and
+-- ownership cannot be read off the update. When this bot directly
+-- sees the bank bot's panel replying to a player, remember which
+-- player that panel belongs to; register_account_cmd then checks
+-- ownership against this mapping instead of the missing chain.
+CREATE TABLE IF NOT EXISTS bank_panel_owners (
+    chat_id BIGINT NOT NULL,
+    panel_message_id BIGINT NOT NULL,
+    owner_telegram_id BIGINT NOT NULL,
+    seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (chat_id, panel_message_id)
+);
+
 -- Starting balance removed (Saeed, 2026-12-12 ~17:18 Tehran):
 -- «اون ۱۰ هزارتارو برای هیچ کاربری تو موجودیش نیاره و موجودی
 -- اولیه کاربر صفر باشه». New users start at 0 (config.start_balance
@@ -286,6 +301,34 @@ async def set_bank_account(telegram_id: int, account: str) -> bool:
                 telegram_id, account,
             )
             return True
+
+
+async def record_bank_panel_owner(chat_id: int, panel_message_id: int,
+                                  owner_telegram_id: int) -> None:
+    """Remember which player a directly-seen Meowie panel belongs to.
+
+    First sighting wins: a panel message id in a chat is one fixed
+    message, so its owner never legitimately changes; later edits
+    of the same panel must not reassign it to someone else.
+    """
+    async with pool().acquire() as conn:
+        await conn.execute(
+            "INSERT INTO bank_panel_owners"
+            " (chat_id, panel_message_id, owner_telegram_id)"
+            " VALUES ($1, $2, $3)"
+            " ON CONFLICT (chat_id, panel_message_id) DO NOTHING",
+            chat_id, panel_message_id, owner_telegram_id)
+
+
+async def bank_panel_owner(chat_id: int,
+                           panel_message_id: int) -> int | None:
+    """Owner telegram_id recorded for a bank panel, or None."""
+    async with pool().acquire() as conn:
+        owner = await conn.fetchval(
+            "SELECT owner_telegram_id FROM bank_panel_owners"
+            " WHERE chat_id = $1 AND panel_message_id = $2",
+            chat_id, panel_message_id)
+        return int(owner) if owner is not None else None
 
 
 async def get_balance(telegram_id: int) -> int:

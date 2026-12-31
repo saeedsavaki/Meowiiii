@@ -223,6 +223,21 @@ async def on_startup(app: Application) -> None:
     await db.init_pool()
     await rds.get_redis().ping()
     log.info("Postgres + Redis connected")
+    # Bot-to-Bot Communication Mode (Bot API 10.0+): without it this
+    # bot never sees the Meowie bank bot's panel messages, so panel
+    # ownership for «ثبت حساب» can never be recorded and every
+    # registration rejects as unknown panel (Saeed 2026-12-31).
+    # Best-effort: older Bot API / failure only logs; BotFather can
+    # also enable it manually.
+    try:
+        await app.bot.do_api_request(
+            "setMySettings",
+            api_kwargs={"can_communicate_with_bots": True})
+        log.info("Bot-to-Bot Communication Mode enabled")
+    except Exception:
+        log.exception(
+            "setMySettings can_communicate_with_bots failed; "
+            "enable Bot-to-Bot Communication Mode in BotFather")
 
 
 async def on_shutdown(app: Application) -> None:

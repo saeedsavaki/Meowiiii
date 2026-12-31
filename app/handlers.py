@@ -2139,7 +2139,7 @@ def _from_own_bot(context: ContextTypes.DEFAULT_TYPE, from_user) -> bool:
     2026-12-18 exploit: our own deposit-guide panel was parsed as a
     Meowie receipt and any reply to it credited 5,000,000 free.
     Our own panels are never deposit proof, in any claim path."""
-    own_id = getattr(context.bot, "id", None)
+    own_id = getattr(getattr(context, "bot", None), "id", None)
     return (from_user is not None and own_id is not None
             and int(from_user.id) == int(own_id))
 
@@ -2185,9 +2185,52 @@ def _is_bank_bot(from_user) -> bool:
     if from_user is None or not getattr(from_user, "is_bot", False):
         return False
     uname = (getattr(from_user, "username", "") or "").lower()
-    if settings.bank_bot_username:
-        return uname == settings.bank_bot_username.lower()
-    return bool(uname) and uname in settings.bank_bot_usernames
+    # Union, not override (Saeed 2026-12-31): a stale/wrong
+    # BANK_BOT_USERNAME on the host used to blind the bot to the
+    # real Meowie panel even though its username is whitelisted.
+    # The five known bank bots always count; the env value can only
+    # ADD a username, never remove the known ones.
+    return bool(uname) and (
+        uname in settings.bank_bot_usernames
+        or (bool(settings.bank_bot_username)
+            and uname == settings.bank_bot_username.lower()))
+
+
+async def _observe_bank_panel(update: Update, context) -> None:
+    """Record ownership of a directly-seen Meowie bank panel.
+
+    Saeed 2026-12-31: «ثبت حساب» always failed on a correct panel.
+    Cause: Bot API Message.reply_to_message is never nested — the
+    panel inside the player's reply carries no reply_to_message of
+    its own, so the old chain check in register_account_cmd could
+    never pass. The only moment the chain IS visible is when the
+    panel itself arrives as a top-level message replying to the
+    player; store (chat, panel message) -> player then, and let
+    register_account_cmd check ownership against that mapping.
+
+    Only a whitelisted bank bot's panel, in an allowed chat,
+    replying to a non-bot player, with a readable account number,
+    is recorded — a fake panel from any other bot records nothing.
+    Seeing other bots' messages needs Bot-to-Bot Communication
+    Mode on this bot (BotFather / setMySettings) plus admin rights
+    or privacy mode off; without it this simply never fires and
+    registration keeps rejecting unknown panels, as before.
+    """
+    msg = update.effective_message
+    if msg is None or msg.from_user is None \
+            or _from_own_bot(context, msg.from_user) \
+            or not _is_bank_bot(msg.from_user) \
+            or not _chat_is_allowed(msg.chat_id):
+        return
+    src = getattr(getattr(msg, "reply_to_message", None),
+                  "from_user", None)
+    if src is None or getattr(src, "is_bot", False):
+        return
+    panel_text = msg.text or msg.caption or ""
+    if not panel_text or _account_from_panel(panel_text) is None:
+        return
+    await db.record_bank_panel_owner(
+        int(msg.chat_id), int(msg.message_id), int(src.id))
 
 
 def _parse_deposit_receipt(panel_text: str) -> int | None:
@@ -2691,6 +2734,10 @@ def _account_from_panel(panel_text: str) -> str | None:
     excluded. Amounts with thousands separators are not account
     numbers and are skipped.
     """
+    # Tiers (Saeed 2026-12-31 audit): a «شماره حساب/شماره کارت»
+    # line beats any other حساب/کارت line — «موجودی حساب» amounts
+    # without separators must never compete with the real number.
+    numbered: list[str] = []
     labelled: list[str] = []
     plain: list[str] = []
     for line in panel_text.splitlines():
@@ -2703,12 +2750,30 @@ def _account_from_panel(panel_text: str) -> str | None:
                 continue
             if digits == settings.bank_account_number:
                 continue
-            (labelled if ("حساب" in line or "کارت" in line)
-             else plain).append(digits)
-    pool = labelled or plain
+            if "شماره حساب" in line or "شماره کارت" in line:
+                numbered.append(digits)
+            elif "حساب" in line or "کارت" in line:
+                labelled.append(digits)
+            else:
+                plain.append(digits)
+    pool = numbered or labelled or plain
     if not pool:
         return None
     return max(pool, key=len)
+
+
+def _is_register_account_command(text: str) -> bool:
+    """«ثبت حساب» family, tolerant of typing variants.
+
+    Arabic ي/ك, ZWNJ instead of space, extra spaces and trailing
+    punctuation must not silently drop the command (audit
+    2026-12-31). Exact command words only — extra words still
+    do not match, so ordinary chat never triggers registration.
+    """
+    norm = " ".join(
+        text.replace("ي", "ی").replace("ك", "ک")
+        .replace("\u200c", " ").split()).strip(" .!؟?،")
+    return norm in services.REGISTER_ACCOUNT_COMMANDS
 
 
 async def register_account_cmd(update: Update,
@@ -2762,24 +2827,49 @@ async def register_account_cmd(update: Update,
             bank_bot_username_set=bool(settings.bank_bot_username))
         return
     # SECURITY (final audit 2026-12-18): only a real Meowie bank
-    # panel that visibly replies to THIS player counts. No reply
-    # chain = ownership unproven: replying to another player's
-    # panel (or a chain-less one) could register their account
-    # number and then claim their deposits.
+    # panel that belongs to THIS player counts. Replying to
+    # another player's panel could register their account number
+    # and then claim their deposits.
+    # Saeed 2026-12-31: the visible-chain proof can never pass —
+    # Bot API reply_to_message is not nested, so the panel inside
+    # the player's reply has no reply_to_message of its own.
+    # Ownership therefore comes from the mapping recorded when
+    # this bot directly saw the panel replying to its player
+    # (_observe_bank_panel); the chain check stays as a fallback
+    # for any update shape that does carry it. A panel recorded
+    # for another player, or never seen at all, is rejected.
     _src = getattr(getattr(replied, "reply_to_message", None),
                    "from_user", None)
-    if _src is None or _src.is_bot \
-            or int(_src.id) != int(user["telegram_id"]):
+    _chain_ok = (_src is not None and not _src.is_bot
+                 and int(_src.id) == int(user["telegram_id"]))
+    _owner = None
+    if not _chain_ok and getattr(replied, "message_id", None) \
+            is not None:
+        _owner = await db.bank_panel_owner(
+            int(msg.chat_id), int(replied.message_id))
+    if not _chain_ok and _owner != int(user["telegram_id"]):
+        # Unknown panel (e.g. posted before this fix deployed, so
+        # its ownership was never recorded) gets its own message:
+        # one fresh «بانک میویی» panel fixes it permanently.
         await _reject(
-            "panel_not_reply_to_player",
-            "❌ این پنل بانک ریپلای به پیام خودت نیست؛ اول "
-            "«بانک میویی» رو بفرست، بعد روی پنلی که در جواب "
-            "خودت اومد ریپلای بزن.",
+            "panel_owner_unknown" if _owner is None
+            else "panel_not_reply_to_player",
+            ("❌ این پنل قدیمیه و مالکش رو نمی‌شناسم؛ یه بار دیگه "
+             "«بانک میویی» بفرست و روی پنل تازه‌ای که میاد "
+             "ریپلای بزن."
+             if _owner is None else
+             "❌ این پنل بانک ریپلای به پیام خودت نیست؛ اول "
+             "«بانک میویی» رو بفرست، بعد روی پنلی که در جواب "
+             "خودت اومد ریپلای بزن."),
             panel_reply_present=_src is not None,
             panel_reply_is_bot=bool(getattr(_src, "is_bot", False)),
             panel_reply_matches_player=bool(
                 _src is not None
-                and int(_src.id) == int(user["telegram_id"])))
+                and int(_src.id) == int(user["telegram_id"])),
+            panel_owner_known=_owner is not None,
+            panel_owner_matches_player=bool(
+                _owner is not None
+                and _owner == int(user["telegram_id"])))
         return
     panel_text = replied.text or replied.caption or ""
     account = _account_from_panel(panel_text) if panel_text else None
@@ -4665,13 +4755,16 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     msg = update.effective_message
     if msg is None or not msg.text:
         return
+    # Record Meowie panel ownership while its reply chain is still
+    # visible (top-level message); later «ثبت حساب» replies arrive
+    # without the nested chain. No-op for non-bank-bot messages.
+    await _observe_bank_panel(update, context)
     if await _owner_custom_emoji_reply(update):
         return
     if _is_deposit_guide_reply(msg):
         return  # reply to the deposit guide: total silence (above)
     text = msg.text.strip()
-    if " ".join(text.split()).replace("ي", "ی").replace("ك", "ک") \
-            in services.REGISTER_ACCOUNT_COMMANDS:
+    if _is_register_account_command(text):
         await register_account_cmd(update, context)
         return
     if await _forwarded_panel_claim(update, context):
@@ -4844,8 +4937,7 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         # to add the amount, so the router must accept it — exact
         # match only meant that command was silently ignored.
         await register_tx_cmd(update, context)
-    elif " ".join(text.split()).replace("ي", "ی").replace("ك", "ک") \
-            in services.REGISTER_ACCOUNT_COMMANDS:
+    elif _is_register_account_command(text):
         # «ثبت حساب»/«ثبت حساب میویی»/«ثبت کارت میویی» replied to the
         # «بانک میویی» panel — number read off the panel (2026-12-12).
         await register_account_cmd(update, context)
