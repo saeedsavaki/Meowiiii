@@ -63,6 +63,30 @@ class ForwardOnlyCharge(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.credited, {})
         self.assertEqual(self.replies, [])
 
+    async def test_button_tap_edited_panel_no_instant_charge(self):
+        # Tapping «تراکنش های اخیر» makes Meowie EDIT its panel
+        # in place in the group. That edited panel must credit
+        # nobody instantly — only forwarding it does.
+        import app.handlers as h
+        msg = types.SimpleNamespace(
+            text=PANEL, chat_id=GROUP, message_id=71,
+            from_user=BANK_BOT,
+            reply_to_message=types.SimpleNamespace(
+                from_user=types.SimpleNamespace(id=111,
+                                                is_bot=False)),
+            reply_text=self._reply_text)
+        update = types.SimpleNamespace(
+            effective_message=msg, edited_message=msg)
+        orig = h.db.claim_deposit
+        h.db.claim_deposit = self._claim
+        try:
+            ok = await h._auto_charge_receipt(update, _ctx())
+        finally:
+            h.db.claim_deposit = orig
+        self.assertTrue(ok)  # handled silently
+        self.assertEqual(self.credited, {})
+        self.assertEqual(self.replies, [])
+
     async def _forward(self, chat_id):
         import app.handlers as h
 
