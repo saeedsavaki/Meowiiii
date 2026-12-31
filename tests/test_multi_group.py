@@ -1,9 +1,10 @@
-"""New group only (Saeed, 2026-12-30).
+"""New group only (Saeed, 2026-12-31).
 
-The bot moved from the old «Meowie Gap» (-1003884978618) to the
-new group -1003428114847 (bare id 3428114847). Default is only
-the new group, no host env change needed: a stale
-ALLOWED_CHAT_ID on the old group migrates itself,
+The bot moved again, to group -1005798860911 (bare id
+5798860911). Both previous groups (-1003428114847 and the old
+«Meowie Gap» -1003884978618) are silent. Default is only the
+new group, no host env change needed: a stale ALLOWED_CHAT_ID
+or ALLOWED_CHAT_IDS on either previous group migrates itself,
 ALLOWED_CHAT_IDS replaces the list, ALLOWED_CHAT_ID=0 = no lock.
 Every gate (game, admin panel, leaderboard, welcome, auto-charge
 from receipt, private table, anti-spam) uses the same list, the
@@ -24,8 +25,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 HANDLERS = (ROOT / "app" / "handlers.py").read_text()
 CONFIG = (ROOT / "app" / "config.py").read_text()
 
-NEW = -1003428114847
-OLD = -1003884978618
+NEW = -1005798860911
+OLD = -1003428114847
+OLDER = -1003884978618
 
 
 def _ids(env):
@@ -44,6 +46,12 @@ class AllowedChatIds(unittest.TestCase):
     def test_stale_old_group_env_migrates(self):
         self.assertEqual(
             _ids({"ALLOWED_CHAT_ID": str(OLD)}), (NEW,))
+        self.assertEqual(
+            _ids({"ALLOWED_CHAT_ID": str(OLDER)}), (NEW,))
+        self.assertEqual(
+            _ids({"ALLOWED_CHAT_IDS": f"{OLD},{OLDER}"}), (NEW,))
+        self.assertEqual(
+            _ids({"ALLOWED_CHAT_ID": "3428114847"}), (NEW,))
 
     def test_zero_means_no_lock(self):
         self.assertEqual(_ids({"ALLOWED_CHAT_ID": "0"}), ())
@@ -66,6 +74,7 @@ class GroupGate(unittest.TestCase):
         from app.handlers import _chat_is_allowed
         self.assertTrue(_chat_is_allowed(NEW))
         self.assertFalse(_chat_is_allowed(OLD))
+        self.assertFalse(_chat_is_allowed(OLDER))
         self.assertFalse(_chat_is_allowed(-1009999999999))
 
     def test_every_gate_uses_same_list(self):

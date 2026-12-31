@@ -16,17 +16,26 @@ def _int(name: str, default: int) -> int:
         return default
 
 
-# Saeed 2026-12-30: the casino moved to a NEW group. The bot no
-# longer works in the old «Meowie Gap» (-1003884978618) at all —
-# only in the new group -1003428114847 (bare id 3428114847, the
-# Bot API id adds the -100 supergroup prefix). This is the code
-# default, so the host env needs no change: a stale
-# ALLOWED_CHAT_ID still pointing at the old group is migrated to
-# the new one automatically. ALLOWED_CHAT_IDS (comma-separated),
-# when set, replaces the list entirely; ALLOWED_CHAT_ID=0 (or an
+# Saeed 2026-12-31: the casino moved AGAIN, to group
+# -1005798860911 (bare id 5798860911, the Bot API id adds the
+# -100 supergroup prefix). ONLY this group works now; both
+# previous groups (-1003428114847 and the old «Meowie Gap»
+# -1003884978618) are silent. This is the code default, so the
+# host env needs no change: a stale ALLOWED_CHAT_ID or
+# ALLOWED_CHAT_IDS still pointing at either previous group is
+# migrated to the new one automatically. ALLOWED_CHAT_IDS
+# (comma-separated), when set, replaces the list (known old ids
+# inside it migrate too); ALLOWED_CHAT_ID=0 (or an
 # ALLOWED_CHAT_IDS of 0) means no group lock at all.
-NEW_GROUP_CHAT_ID = -1003428114847
-OLD_GROUP_CHAT_ID = -1003884978618
+NEW_GROUP_CHAT_ID = -1005798860911
+OLD_GROUP_CHAT_IDS = (-1003428114847, -1003884978618)
+# Bare forms (no -100 prefix) of the known groups, as copied
+# from a group profile, migrate/normalise the same way.
+_BARE_TO_FULL = {
+    5798860911: NEW_GROUP_CHAT_ID,
+    3428114847: NEW_GROUP_CHAT_ID,
+    3884978618: NEW_GROUP_CHAT_ID,
+}
 
 
 def _allowed_chat_ids() -> tuple[int, ...]:
@@ -43,7 +52,13 @@ def _allowed_chat_ids() -> tuple[int, ...]:
                 continue
         if not ids or ids == [0]:
             return ()
-        return tuple(dict.fromkeys(ids))
+        migrated = [
+            NEW_GROUP_CHAT_ID
+            if i in OLD_GROUP_CHAT_IDS or i in _BARE_TO_FULL
+            else i
+            for i in ids
+        ]
+        return tuple(dict.fromkeys(migrated))
     raw = os.getenv("ALLOWED_CHAT_ID")
     if raw is None or not raw.strip():
         return (NEW_GROUP_CHAT_ID,)
@@ -53,7 +68,7 @@ def _allowed_chat_ids() -> tuple[int, ...]:
         return (NEW_GROUP_CHAT_ID,)
     if value == 0:
         return ()
-    if value == OLD_GROUP_CHAT_ID:
+    if value in OLD_GROUP_CHAT_IDS or value in _BARE_TO_FULL:
         return (NEW_GROUP_CHAT_ID,)
     return (value,)
 
@@ -147,12 +162,13 @@ class Settings:
     # play (موجودی / قمار / بانک) — the owner rule is about who owns
     # the bot and where it works, not about who can play.
     owner_id: int = _int("OWNER_ID", 5842574486)
-    # Allowed groups (Saeed 2026-12-30): ONLY the new group
-    # -1003428114847 by default; the old «Meowie Gap»
-    # -1003884978618 is silent now. See _allowed_chat_ids above
-    # for the env rules (stale old-group env migrates itself,
-    # ALLOWED_CHAT_IDS replaces the list, 0 = no lock). The bot
-    # silently ignores every other group/chat.
+    # Allowed groups (Saeed 2026-12-31): ONLY the new group
+    # -1005798860911 by default; both previous groups
+    # (-1003428114847 and «Meowie Gap» -1003884978618) are silent
+    # now. See _allowed_chat_ids above for the env rules (stale
+    # old-group env migrates itself, ALLOWED_CHAT_IDS replaces
+    # the list, 0 = no lock). The bot silently ignores every
+    # other group/chat.
     allowed_chat_ids: tuple = _allowed_chat_ids()
     # First allowed group (0 = no lock); kept for call sites and
     # tests that need a single group id.

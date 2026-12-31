@@ -203,8 +203,8 @@ async def _is_admin(user_id: int | None) -> bool:
 def _chat_is_allowed(chat_id) -> bool:
     """True when this group is one of Saeed's allowed groups.
 
-    Saeed 2026-12-30: only the NEW group -1003428114847 by
-    default; the old «Meowie Gap» is silent. An empty
+    Saeed 2026-12-31: only the NEW group -1005798860911 by
+    default; both previous groups are silent. An empty
     allowed_chat_ids (ALLOWED_CHAT_ID=0) means no group lock.
     Every gate (games, admin panel, leaderboard, welcome,
     auto-charge, private table, anti-spam) goes through here so
@@ -272,8 +272,8 @@ def _allowed_chat(update: Update) -> bool:
     the bot must not even reply in another group. While
     ALLOWED_CHAT_ID=0 (no group lock), group chats are not
     blocked — only private chats are owner-only already. Since
-    2026-12-30 the only allowed group is the new
-    -1003428114847 (see _chat_is_allowed).
+    2026-12-31 the only allowed group is the new
+    -1005798860911 (see _chat_is_allowed).
     """
     chat = update.effective_chat
     if chat is None:
