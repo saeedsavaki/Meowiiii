@@ -115,14 +115,10 @@ def deposit_receipt_amount(panel_text: str, bank_account_number: str) -> int | N
                 (bank_account_number in re.sub(r"\D", "", line)
                  or "Mmd mehdi" in line):
             source_side = True
-    if dest_accounts and bank_account_number not in dest_accounts:
-        return None
-    if source_side and bank_account_number not in dest_accounts \
-            and not dest_named:
-        return None
-    digits_only = re.sub(r"\D", "", norm)
-    if bank_account_number not in digits_only and not (
-            "Mmd mehdi" in norm and "کارت به کارت" in norm):
+    # Saeed 2026-12-31: destination must be EXACTLY the
+    # intermediary account. Another destination — or only the
+    # holder name with no destination number — credits nobody.
+    if bank_account_number not in dest_accounts:
         return None
     if not any(k in norm for k in
                ("موفق", "موفقیت", "انجام شد", "✅")):
@@ -194,7 +190,7 @@ def deposit_transactions_entries(panel_text: str,
     if "تراکنش‌هایاخیر" not in squashed and "تراکنشهایاخیر" not in squashed:
         return []
     digits_only = re.sub(r"\D", "", norm)
-    if bank_account_number not in digits_only and "Mmd mehdi" not in norm:
+    if bank_account_number not in digits_only:
         return []
     lines = norm.splitlines()
     source_account = None
@@ -229,8 +225,7 @@ def deposit_transactions_entries(panel_text: str,
         block_text = "\n".join(block)
         if "📥" in line:
             continue
-        if bank_account_number not in re.sub(r"\D", "", block_text) \
-                and "Mmd mehdi" not in block_text:
+        if bank_account_number not in re.sub(r"\D", "", block_text):
             continue
         # A shown destination account that is NOT the intermediary
         # overrides the holder name: a player renamed «Mmd mehdi»
@@ -242,7 +237,10 @@ def deposit_transactions_entries(panel_text: str,
                 dest_runs += [re.sub(r"\D", "", r) for r in re.findall(
                     r"(?<![\d,])\d(?:[ -]?\d){7,15}(?![\d,])", cand)]
         dest_runs = [r for r in dest_runs if 8 <= len(r) <= 16]
-        if dest_runs and bank_account_number not in dest_runs:
+        # Destination must be exactly the intermediary account
+        # (Saeed 2026-12-31); name-only or another account = no
+        # entry, no charge in any path.
+        if bank_account_number not in dest_runs:
             continue
         amount = None
         # Amount may ride on the same line or a few lines below

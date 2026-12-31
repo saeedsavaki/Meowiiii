@@ -2325,8 +2325,16 @@ def _deposit_proof_strong(panel_text: str, receipt_msg, user: dict) -> bool:
                     panel_text, settings.bank_account_number)
                 or rules.deposit_transactions_entries(
                     panel_text, "445566778899"))
-    if _entries and _panel_source_ok(panel_text, user):
-        return True
+    if _entries:
+        # A transactions panel proves ONLY its header source
+        # account's owner (Saeed 2026-12-31: a player tapped
+        # «تراکنش های اخیر» on another player's panel, Meowie
+        # edited that panel in place, and the reply chain still
+        # pointed at the panel's first owner — the tapper's
+        # deposit credited that other player). Never fall through
+        # to payer/reply-chain proof for a panel: source must be
+        # the credited user's own registered account, full stop.
+        return _panel_source_ok(panel_text, user)
     if _receipt_payer_matches(panel_text, user):
         return True
     payer = rules.deposit_receipt_payer(
@@ -2416,6 +2424,45 @@ def _panel_source_ok(panel_text: str, user: dict) -> bool:
     return bool(source) and str(user.get("bank_account") or "") == source
 
 
+def _panel_entries(panel_text: str):
+    return (rules.deposit_transactions_entries(
+                panel_text, settings.bank_account_number)
+            or rules.deposit_transactions_entries(
+                panel_text, "445566778899"))
+
+
+def _is_transactions_panel_text(panel_text: str) -> bool:
+    squashed = re.sub(r"[\s\u200c]+", "", panel_text or "")
+    return "تراکنش‌هایاخیر" in squashed or "تراکنشهایاخیر" in squashed
+
+
+def _other_destination_panel(panel_text: str) -> bool:
+    """Transactions panel whose destination is NOT the intermediary
+    (Saeed 2026-12-31): reject completely silently — no charge, no
+    error, no guide, in every path."""
+    return _is_transactions_panel_text(panel_text) and \
+        not _panel_entries(panel_text)
+
+
+async def _dep_intent_matches(chat_id, user_id, amount) -> bool:
+    """True when THIS player recently typed «<amount> <intermediary>»
+    — the only visible trigger proving the source owner themselves
+    started this deposit (Saeed 2026-12-31: charge only when the
+    player themselves pays; another player triggering «تراکنش های
+    اخیر» must credit nobody). Meowie edits panels in place and
+    button taps on its panel are invisible to this bot, so an
+    edited panel alone never proves who triggered it."""
+    try:
+        raw = await rds.get_redis().get(
+            f"dep_intent:{chat_id}:{int(user_id)}")
+    except Exception:
+        return False
+    try:
+        return raw is not None and int(raw) == int(amount)
+    except (TypeError, ValueError):
+        return False
+
+
 async def _auto_charge_receipt(update: Update,
                                context: ContextTypes.DEFAULT_TYPE) -> bool:
     """Instant deposit (Saeed, 2026-12-14 ~22:32 Tehran: «بازیکنی
@@ -2439,15 +2486,34 @@ async def _auto_charge_receipt(update: Update,
         return False
     if not _chat_is_allowed(msg.chat_id):
         return False  # receipts only auto-charge in Saeed's group
+    if _other_destination_panel(msg.text):
+        return True  # silent: destination is not the intermediary
     amount = _parse_deposit_receipt(msg.text)
     if amount is None or amount < settings.min_entry:
         return False
     payer = rules.deposit_receipt_payer(
         msg.text, settings.bank_account_number)
-    # Strong identity only (registered source account / labelled
-    # telegram id — db.find_user_by_payer no longer matches on
-    # name/username, which a rename spoof could steal).
-    user = await db.find_user_by_payer(payer) if payer else None
+    # Transactions panel: the header source account IS the payer
+    # (Saeed 2026-12-31 screenshot: his panel account
+    # 334455667788, he typed «5m 445566778899» on it, but the
+    # charge reply landed on Mmd's panel 100030009000 and
+    # credited Mmd — Meowie edits panels in place, so the reply
+    # chain belonged to the panel's first owner, not the payer).
+    # Resolve the credited user from the source account first;
+    # the reply chain must never override it.
+    _entries = (rules.deposit_transactions_entries(
+                    msg.text, settings.bank_account_number)
+                or rules.deposit_transactions_entries(
+                    msg.text, "445566778899"))
+    _source = _entries[0].get("source_account") if _entries else None
+    user = await db.find_user_by_payer(
+        {"account": _source}) if _source else None
+    if user is None and not _entries:
+        # Strong identity only (registered source account /
+        # labelled telegram id — db.find_user_by_payer no longer
+        # matches on name/username, which a rename spoof could
+        # steal).
+        user = await db.find_user_by_payer(payer) if payer else None
     if user is None and msg.reply_to_message is not None:
         src = msg.reply_to_message.from_user
         if src is not None and not src.is_bot:
@@ -2456,6 +2522,24 @@ async def _auto_charge_receipt(update: Update,
             if not _deposit_proof_strong(msg.text, msg, candidate):
                 return False
             user = candidate
+    if _entries:
+        # Strict trigger rule (Saeed 2026-12-31): a transactions
+        # panel auto-charges ONLY when the source owner themselves
+        # triggered it (their typed deposit intent matches). If
+        # another player tapped «تراکنش های اخیر», credit NOBODY —
+        # not the tapper, not the source owner. The source owner
+        # can still claim by replying/forwarding the panel.
+        if user is None or not await _dep_intent_matches(
+                msg.chat_id, user["telegram_id"], amount):
+            return False
+    if user is not None and not _entries and _panel_owner_mismatch(
+            msg, int(user["telegram_id"])):
+        # Receipt (not panel) visibly replies to a different
+        # player than the payer it would credit. Credit nobody
+        # automatically. Panels are exempt: their source account
+        # already fixed the payer above, and an edited-in-place
+        # panel legitimately replies to its first owner.
+        return False
     if user is not None and not _deposit_proof_strong(msg.text, msg, user):
         return False
     if user is not None and await db.is_banned(int(user["telegram_id"])):
@@ -2510,6 +2594,8 @@ async def _claim_receipt_reply(update: Update,
             or _from_own_bot(context, receipt.from_user) \
             or not _is_bank_bot(receipt.from_user):
         return False
+    if _other_destination_panel(receipt.text or receipt.caption or ""):
+        return True  # silent: destination is not the intermediary
     amount = _parse_deposit_receipt(receipt.text or receipt.caption or "")
     if amount is None or amount < settings.min_entry:
         return False
@@ -2517,9 +2603,17 @@ async def _claim_receipt_reply(update: Update,
     # Fail closed: ambiguous proof (no source account, no reply
     # chain to the claimer) never auto-credits the first claimer;
     # «ثبت تراکنش» on it routes to owner manual approval instead.
-    if user is None or await db.is_banned(int(user["telegram_id"])) \
-            or _panel_owner_mismatch(receipt, int(user["telegram_id"])) \
-            or not _deposit_proof_strong(receipt.text or "", receipt, user):
+    if user is None or await db.is_banned(int(user["telegram_id"])):
+        return False
+    # Actor must be the source owner themselves. An edited panel
+    # may still reply-chain to another player; that mismatch only
+    # blocks non-panel receipts, never the source owner's own
+    # reply claim (and proof below still requires source ==
+    # actor's registered account, so another player gets nothing).
+    if not _panel_entries(receipt.text or "") and \
+            _panel_owner_mismatch(receipt, int(user["telegram_id"])):
+        return False
+    if not _deposit_proof_strong(receipt.text or "", receipt, user):
         return False
     new_balance = await db.claim_deposit(
         int(user["telegram_id"]), msg.chat_id, receipt.message_id, amount,
@@ -2550,6 +2644,9 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     if msg is None or user is None:
         return
     receipt = msg.reply_to_message
+    if receipt is not None and _other_destination_panel(
+            receipt.text or receipt.caption or ""):
+        return  # silent: destination is not the intermediary
     amount = None
     if (receipt is not None and (receipt.text or receipt.caption)
             and receipt.from_user is not None
@@ -2690,7 +2787,18 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         await msg.reply_text(
             f"❌ حداقل واریز {fmt(settings.min_entry)} میو پوینت است.\n{AMOUNT_HINT}", entities=_ents(f"❌ حداقل واریز {fmt(settings.min_entry)} میو پوینت است.\n{AMOUNT_HINT}"))
         return
-    if _panel_owner_mismatch(receipt, int(user["telegram_id"])):
+    _entries_final = _panel_entries(
+        receipt.text or receipt.caption or "")
+    if _entries_final and not _panel_source_ok(
+            receipt.text or receipt.caption or "", user):
+        # Another player's transactions panel: credit nobody, and
+        # never route it to manual approval for the triggerer.
+        err = ("❌ این پنل تراکنش‌های حساب ثبت‌شده تو نیست؛ "
+               "فقط خود پرداخت‌کننده می‌تونه ثبتش کنه.")
+        await msg.reply_text(err, entities=_ents(err))
+        return
+    if not _entries_final and _panel_owner_mismatch(
+            receipt, int(user["telegram_id"])):
         await msg.reply_text(
             "❌ این رسید به اسم/حساب تو نیست؛ فقط پرداخت‌کننده می‌تونه "
             "ثبتش کنه. اگه شماره حسابت رو ثبت نکردی، اول از «بانک» ⬅️ "
@@ -4689,7 +4797,8 @@ async def _forwarded_panel_claim(update: Update,
                or rules.deposit_transactions_entries(
                    msg.text, "445566778899"))
     if not entries:
-        return False
+        # Other-destination panel: silent stop, no error/guide.
+        return _other_destination_panel(msg.text)
     entry = entries[0]
     amount = entry["amount"]
     if amount < settings.min_entry or not entry["occurred_at"]:
