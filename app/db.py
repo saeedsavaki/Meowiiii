@@ -105,6 +105,14 @@ ALTER TABLE deposit_claims
     DROP CONSTRAINT IF EXISTS deposit_claims_chat_id_receipt_message_id_key;
 CREATE INDEX IF NOT EXISTS idx_deposit_claims_tx_key
     ON deposit_claims (tx_key) WHERE tx_key IS NOT NULL;
+-- Second identity of the same transfer (2026-12-31): the receipt
+-- path and the «تراکنش های اخیر» panel path share the
+-- balance-after key, the panel also carries the datetime key.
+-- Both are stored and both are checked, so receipt-then-panel
+-- (or panel-then-receipt) cannot credit one transfer twice.
+ALTER TABLE deposit_claims ADD COLUMN IF NOT EXISTS tx_key2 TEXT;
+CREATE INDEX IF NOT EXISTS idx_deposit_claims_tx_key2
+    ON deposit_claims (tx_key2) WHERE tx_key2 IS NOT NULL;
 
 -- Admin panel (Saeed, 2026-12-11 ~21:11 Tehran): bot admins set from
 -- the /admin panel. The owner (OWNER_ID) is NOT in this table — he
@@ -411,32 +419,38 @@ async def find_user_by_payer(payer: dict) -> dict | None:
 
 async def claim_deposit(telegram_id: int, chat_id: int,
                         receipt_message_id: int, amount: int,
-                        tx_key: str | None = None, tx_limit: int = 1) -> int | None:
+                        tx_key: str | None = None, tx_limit: int = 1,
+                        tx_keys=None) -> int | None:
     """Credit a Meowie card-to-card deposit claimed via «ثبت تراکنش».
 
-    Atomic: the deposit_claims row (unique per chat+receipt message),
-    the balance UPDATE and the ledger row all land together. Returns
-    the new balance, or None when this receipt was already claimed
-    (nothing is credited in that case).
-    """
+    Atomic: the deposit_claims row, the balance UPDATE and the
+    ledger row all land together. Returns the new balance, or
+    None when this transfer was already claimed (nothing is
+    credited in that case). tx_keys is the list of
+    (key, limit) identities of the SAME transfer (balance-after
+    key shared by receipt and panel, datetime key from the
+    panel); a claim is a duplicate when ANY identity already
+    reached its limit. Both keys are stored (tx_key/tx_key2) so
+    the other path dedupes against this claim too."""
     if amount <= 0:
         return None
+    keys = list(tx_keys) if tx_keys else \
+        ([(tx_key, tx_limit)] if tx_key else [])
     async with pool().acquire() as conn:
         async with conn.transaction():
-            if tx_key:
-                # Same amount+minute can legitimately happen twice;
-                # the panel shows both entries, so allow as many
-                # claims as identical entries it lists (tx_limit),
-                # never more (Saeed, 2026-12-15).
-                await conn.execute(
-                    "SELECT pg_advisory_xact_lock(hashtext($1))", tx_key)
-                claimed = await conn.fetchval(
-                    "SELECT count(*) FROM deposit_claims WHERE tx_key = $1",
-                    tx_key)
-                if claimed >= max(1, tx_limit):
-                    return None
+            if keys:
+                for key, _limit in sorted(keys):
+                    await conn.execute(
+                        "SELECT pg_advisory_xact_lock(hashtext($1))",
+                        key)
+                for key, limit in keys:
+                    claimed = await conn.fetchval(
+                        "SELECT count(*) FROM deposit_claims"
+                        " WHERE tx_key = $1 OR tx_key2 = $1", key)
+                    if claimed >= max(1, limit):
+                        return None
             else:
-                # No date/time read (truncated panel): fall back to
+                # No identity read (truncated panel): fall back to
                 # one claim per panel message.
                 exists = await conn.fetchval(
                     "SELECT 1 FROM deposit_claims WHERE chat_id = $1 "
@@ -446,11 +460,14 @@ async def claim_deposit(telegram_id: int, chat_id: int,
                     return None
             claim = await conn.fetchrow(
                 "INSERT INTO deposit_claims"
-                " (chat_id, receipt_message_id, user_id, amount, tx_key)"
-                " VALUES ($1, $2, $3, $4, $5)"
+                " (chat_id, receipt_message_id, user_id, amount,"
+                "  tx_key, tx_key2)"
+                " VALUES ($1, $2, $3, $4, $5, $6)"
                 " ON CONFLICT DO NOTHING"
                 " RETURNING id",
-                chat_id, receipt_message_id, telegram_id, amount, tx_key,
+                chat_id, receipt_message_id, telegram_id, amount,
+                keys[0][0] if keys else None,
+                keys[1][0] if len(keys) > 1 else None,
             )
             if claim is None:
                 return None
@@ -466,6 +483,25 @@ async def claim_deposit(telegram_id: int, chat_id: int,
                 telegram_id, amount, new_balance,
             )
             return new_balance
+
+
+async def deposit_tx_claimed(tx_keys) -> bool:
+    """True when any identity of this transfer already credited
+    up to its limit (same guard as claim_deposit, read-only).
+    «ثبت تراکنش» checks this before asking the owner, so an
+    already-credited transfer answers «قبلاً شارژ شده» instead
+    of opening a second manual request."""
+    keys = list(tx_keys or [])
+    if not keys:
+        return False
+    async with pool().acquire() as conn:
+        for key, limit in keys:
+            claimed = await conn.fetchval(
+                "SELECT count(*) FROM deposit_claims"
+                " WHERE tx_key = $1 OR tx_key2 = $1", key)
+            if claimed >= max(1, limit):
+                return True
+    return False
 
 
 async def deposit_claim_exists(chat_id: int, receipt_message_id: int) -> bool:

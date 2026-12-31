@@ -72,10 +72,10 @@ class TxKeyWiring(unittest.TestCase):
     def test_handlers_pass_tx_key_everywhere(self):
         handlers = (ROOT / "app/handlers.py").read_text()
         self.assertIn("def _deposit_tx_identity", handlers)
+        # Forward-only charging: forwarded panel claim + the two
+        # «ثبت تراکنش» manual-request paths carry the identities.
         self.assertGreaterEqual(
-            handlers.count("tx_key=_deposit_tx_identity"), 4)
-        self.assertGreaterEqual(
-            handlers.count("tx_limit=_deposit_tx_identity"), 4)
+            handlers.count("tx_keys=_deposit_tx_identities"), 3)
 
 
 if __name__ == "__main__":

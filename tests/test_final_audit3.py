@@ -33,8 +33,20 @@ def seg(start, end, text=HANDLERS):
 class DepositProofFailClosed(unittest.TestCase):
     def test_strong_proof_gate_everywhere(self):
         self.assertIn("def _deposit_proof_strong(", HANDLERS)
-        # auto-charge (x2), any-reply claim, ثبت تراکنش
-        self.assertGreaterEqual(HANDLERS.count("_deposit_proof_strong("), 5)
+        # Forward-only charging (Saeed 2026-12-31): the only
+        # automatic claim_deposit is the forwarded panel; the
+        # other is owner manual approval recording the claim.
+        self.assertEqual(HANDLERS.count("await db.claim_deposit("), 2)
+        s = seg("async def _forwarded_panel_claim",
+                "async def _adjust_balance_cmd")
+        self.assertIn("await db.claim_deposit(", s)
+        for fn, nxt in (("async def _auto_charge_receipt",
+                         "async def _claim_receipt_reply"),
+                        ("async def _claim_receipt_reply",
+                         "async def register_tx_cmd"),
+                        ("async def register_tx_cmd",
+                         "def _account_from_panel")):
+            self.assertNotIn("claim_deposit", seg(fn, nxt), fn)
 
     def test_name_username_not_proof(self):
         s = seg("def _receipt_payer_matches", "def _deposit_proof_strong")
@@ -146,9 +158,7 @@ class RegistrationAndBans(unittest.TestCase):
         self.assertIn("CHANGE_ACCOUNT_GUIDE_TEXT", s)
 
     def test_banned_cannot_deposit_or_private(self):
-        for fn, nxt in (("async def _claim_receipt_reply",
-                         "async def register_tx_cmd"),
-                        ("async def _forwarded_panel_claim",
+        for fn, nxt in (("async def _forwarded_panel_claim",
                          "async def _adjust_balance_cmd"),
                         ("async def _private_setup_reply",
                          "async def _private_password_reply"),

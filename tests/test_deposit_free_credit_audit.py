@@ -49,10 +49,11 @@ class Wiring(unittest.TestCase):
     def test_bank_bot_whitelist_everywhere(self):
         src = (ROOT / "app/handlers.py").read_text()
         self.assertIn("def _is_bank_bot", src)
-        # auto-charge, any-reply claim, ثبت تراکنش, forwarded panel,
+        # receipt/panel silence, ثبت تراکنش, forwarded panel,
         # ثبت حساب panel
         self.assertGreaterEqual(src.count("_is_bank_bot("), 6)
-        self.assertIn("if not _allowed_chat(update):\n        return False\n    receipt = msg.reply_to_message", src)
+        # Forward-credit only in Saeed's allowed group.
+        self.assertIn("if not _chat_is_allowed(msg.chat_id):", src)
 
     def test_intent_source_and_unique_account(self):
         src = (ROOT / "app/handlers.py").read_text()

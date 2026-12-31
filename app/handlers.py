@@ -1073,7 +1073,29 @@ async def _on_admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE,
             await query.answer("قبلاً بررسی شده.", show_alert=True)
             return
         if action == "ok":
-            new_bal = await db.credit(target_id, dep_amount, "deposit")
+            new_bal = None
+            try:
+                raw = await rds.get_redis().get(f"dep_req_tx:{key}")
+            except Exception:
+                raw = None
+            if raw:
+                try:
+                    info = json.loads(raw)
+                    new_bal = await db.claim_deposit(
+                        target_id, int(info["chat_id"]),
+                        int(info["receipt_message_id"]), dep_amount,
+                        tx_keys=[tuple(k) for k in info["tx_keys"]])
+                except Exception:
+                    new_bal = None
+                if new_bal is None:
+                    text = "⚠️ این تراکنش قبلاً ثبت و شارژ شده."
+                    await query.answer()
+                    await query.edit_message_text(
+                        text, entities=_ents(text))
+                    return
+            else:
+                new_bal = await db.credit(
+                    target_id, dep_amount, "deposit")
             text = (f"✅ واریز {fmt(dep_amount)} تایید و شارژ شد.\n"
                     f"موجودی جدید بازیکن: {fmt(new_bal)}")
         else:
@@ -2251,47 +2273,80 @@ def _parse_deposit_receipt(panel_text: str) -> int | None:
                 panel_text, "445566778899"))
 
 
-def _deposit_tx_identity(panel_text: str, amount: int,
-                         telegram_id: int) -> tuple[str | None, int]:
-    """(tx_key, tx_limit) identifying one actual transfer.
+def _bank_balance_after(panel_text: str) -> int | None:
+    """Meowie balance shown after the transfer, if readable.
 
-    tx_key hashes source + destination + amount + the transfer's own
-    date/time, so reposting the «تراکنش‌های اخیر» panel cannot credit
-    the same transfer again (Saeed, 2026-12-15). tx_limit counts how
-    many identical entries the panel itself lists: two real deposits
-    of the same amount in the same minute both appear there, and
-    both must credit — only claims beyond that count are duplicates.
-    (None, 1) when the text carries no date/time (truncated panel):
-    then only the per-message claim guard applies, as before.
-    """
+    The card-to-card receipt shows «موجودی حسابت : 418,037» and
+    the «تراکنش های اخیر» panel header shows the same
+    «موجودی حساب : 418,037» — the one field both paths share
+    (Saeed screenshot 2026-12-31: receipt charged 5,000,000,
+    then the panel charged the same transfer again because the
+    receipt carries no date/time and no source account, so its
+    tx_key was None while the panel's was datetime-based)."""
+    norm = panel_text.translate(FA_DIGITS)
+    for line in norm.splitlines():
+        if "موجودی حساب" in line:
+            m = re.search(r"([\d][\d,٬]*)", line.split(":", 1)[-1]
+                          if ":" in line else line)
+            if m:
+                return int(re.sub(r"\D", "", m.group(1)))
+    return None
+
+
+def _deposit_tx_identities(panel_text: str, amount: int,
+                           telegram_id: int,
+                           registered_account=None) -> list:
+    """All (tx_key, tx_limit) identities of one actual transfer.
+
+    Two shared identities, checked together in db.claim_deposit:
+    balance-after key (source + intermediary + amount + Meowie
+    balance shown after the transfer — present on BOTH the
+    receipt and the transactions panel, so receipt-then-panel
+    and panel-then-receipt dedupe against each other) and the
+    datetime key (source + intermediary + amount + transfer
+    date/time from the panel; tx_limit counts identical entries
+    the panel lists, so two real same-amount same-minute
+    deposits both credit). Separate deposits of the same amount
+    at different times have different balances-after and
+    different datetimes, so both credit. Empty list = no
+    identity readable: per-message claim guard only."""
     entries = (rules.deposit_transactions_entries(
                    panel_text, settings.bank_account_number)
                or rules.deposit_transactions_entries(
                    panel_text, "445566778899"))
     latest = entries[0] if entries else None
-    occurred = latest["occurred_at"] if latest else \
-        rules.deposit_datetime_text(panel_text)
-    if not occurred:
-        return None, 1
-    # Source must come from the panel/receipt itself. Falling back
-    # to the claimer's telegram_id made the tx_key claimer-specific:
-    # a second claimer on the same receipt got a different key and
-    # credited again (no per-message unique constraint anymore).
-    # No identifiable source -> (None, 1): per-message guard.
     source = (latest or {}).get("source_account") or \
         rules.deposit_receipt_payer(
-            panel_text, settings.bank_account_number).get("account")
+            panel_text, settings.bank_account_number).get("account") or \
+        (str(registered_account) if registered_account else None)
     if not source:
-        return None, 1
-    limit = sum(1 for e in entries
-                if e["amount"] == amount
-                and e["occurred_at"] == occurred
-                and e.get("source_account") == source)
+        return []
     import hashlib as _hl
-    key = _hl.sha256(
-        f"{source}|445566778899|{amount}|{occurred}".encode()
-    ).hexdigest()
-    return key, max(1, limit)
+    keys = []
+    balance = _bank_balance_after(panel_text)
+    if balance is not None:
+        keys.append((_hl.sha256(
+            f"{source}|445566778899|{amount}|bal:{balance}".encode()
+        ).hexdigest(), 1))
+    occurred = latest["occurred_at"] if latest else \
+        rules.deposit_datetime_text(panel_text)
+    if occurred:
+        limit = sum(1 for e in entries
+                    if e["amount"] == amount
+                    and e["occurred_at"] == occurred
+                    and e.get("source_account") == source)
+        keys.append((_hl.sha256(
+            f"{source}|445566778899|{amount}|{occurred}".encode()
+        ).hexdigest(), max(1, limit)))
+    return keys
+
+
+def _deposit_tx_identity(panel_text: str, amount: int,
+                         telegram_id: int,
+                         registered_account=None) -> tuple[str | None, int]:
+    keys = _deposit_tx_identities(panel_text, amount, telegram_id,
+                                  registered_account)
+    return keys[0] if keys else (None, 1)
 
 def _receipt_payer_matches(panel_text: str, user: dict) -> bool:
     """STRONG payer proof for auto-credit (final audit 2026-12-18).
@@ -2349,7 +2404,8 @@ def _deposit_proof_strong(panel_text: str, receipt_msg, user: dict) -> bool:
 
 
 async def _manual_deposit_request(update, context, user: dict,
-                                  manual: int, receipt) -> None:
+                                  manual: int, receipt,
+                                  tx_keys=None) -> None:
     """Ambiguous/unreadable deposit proof -> owner approval in PV.
 
     The ONLY path that credits without strong proof, and only on
@@ -2367,6 +2423,21 @@ async def _manual_deposit_request(update, context, user: dict,
         err = "⚠️ این درخواست واریز قبلاً فرستاده شده."
         await msg.reply_text(err, entities=_ents(err))
         return
+    if tx_keys:
+        # Remember the transfer identities so owner approval
+        # records the claim (db.claim_deposit) and a later
+        # forwarded panel cannot credit the same transfer again.
+        try:
+            await rds.get_redis().set(
+                f"dep_req_tx:{key}", json.dumps({
+                    "chat_id": msg.chat_id,
+                    "receipt_message_id":
+                        receipt.message_id if receipt
+                        else msg.message_id,
+                    "tx_keys": [list(k) for k in tx_keys]}),
+                ex=86400)
+        except Exception:
+            pass
     name = update.effective_user.first_name or str(user["telegram_id"])
     note = (f"💰 درخواست ثبت واریز\nبازیکن: {name} "
             f"({user['telegram_id']})\nمبلغ: {fmt(manual)} میو پوینت\n"
@@ -2463,20 +2534,34 @@ async def _dep_intent_matches(chat_id, user_id, amount) -> bool:
         return False
 
 
+def _forward_sender(msg):
+    """Original sender of a forwarded message, or None."""
+    origin = getattr(msg, "forward_origin", None)
+    sender = getattr(origin, "sender_user", None) if origin else None
+    if sender is None:
+        sender = getattr(msg, "forward_from", None)
+    return sender
+
+
+async def _tx_already_claimed(panel_text, amount, user) -> bool:
+    """True when this transfer already credited (any path)."""
+    keys = _deposit_tx_identities(
+        panel_text, amount, int(user["telegram_id"]),
+        user.get("bank_account"))
+    return bool(keys) and await db.deposit_tx_claimed(keys)
+
+
 async def _auto_charge_receipt(update: Update,
                                context: ContextTypes.DEFAULT_TYPE) -> bool:
-    """Instant deposit (Saeed, 2026-12-14 ~22:32 Tehran: «بازیکنی
-    که واریز میکنه باید درجا بعد بررسی حسابش شارژ بشه ولی طول
-    میکشه»): the delay was the manual «ثبت تراکنش» reply step.
-    When Meowie's successful receipt lands in the group, charge
-    the payer immediately — payer from the receipt text, else the
-    player whose message the receipt replies to. One claim per
-    receipt (db.claim_deposit), so a later «ثبت تراکنش» on the
-    same receipt credits nothing twice. Unidentifiable payer:
-    leave it for the manual claim, as before."""
-    # effective_message: Meowie EDITS its panel into the receipt
-    # (Saeed screenshot 2026-12-14 22:47 — auto-charge never fired
-    # because only new messages were handled).
+    """Bank receipt / panel landing in the group NEVER credits.
+
+    Saeed 2026-12-31: «فقط با فوروارد پنل تراکنش های اخیر شارژ
+    بشه» — the card-to-card receipt and the in-group (edited)
+    «تراکنش های اخیر» panel credit nobody by themselves; the
+    player forwards the panel and _forwarded_panel_claim is the
+    only automatic credit. Handled silently: the treasury guide
+    already tells the player to forward the panel, and an
+    other-destination panel must stay completely silent."""
     msg = update.effective_message
     if msg is None or not msg.text or msg.from_user is None \
             or not msg.from_user.is_bot \
@@ -2485,178 +2570,35 @@ async def _auto_charge_receipt(update: Update,
     if not _is_bank_bot(msg.from_user):
         return False
     if not _chat_is_allowed(msg.chat_id):
-        return False  # receipts only auto-charge in Saeed's group
+        return False
     if _other_destination_panel(msg.text):
         return True  # silent: destination is not the intermediary
-    amount = _parse_deposit_receipt(msg.text)
-    if amount is None or amount < settings.min_entry:
-        return False
-    payer = rules.deposit_receipt_payer(
-        msg.text, settings.bank_account_number)
-    # Transactions panel: the header source account IS the payer
-    # (Saeed 2026-12-31 screenshot: his panel account
-    # 334455667788, he typed «5m 445566778899» on it, but the
-    # charge reply landed on Mmd's panel 100030009000 and
-    # credited Mmd — Meowie edits panels in place, so the reply
-    # chain belonged to the panel's first owner, not the payer).
-    # Resolve the credited user from the source account first;
-    # the reply chain must never override it.
-    _entries = (rules.deposit_transactions_entries(
-                    msg.text, settings.bank_account_number)
-                or rules.deposit_transactions_entries(
-                    msg.text, "445566778899"))
-    _source = _entries[0].get("source_account") if _entries else None
-    user = await db.find_user_by_payer(
-        {"account": _source}) if _source else None
-    if user is None and not _entries:
-        # Strong identity only (registered source account /
-        # labelled telegram id — db.find_user_by_payer no longer
-        # matches on name/username, which a rename spoof could
-        # steal).
-        user = await db.find_user_by_payer(payer) if payer else None
-    if user is None and msg.reply_to_message is not None:
-        src = msg.reply_to_message.from_user
-        if src is not None and not src.is_bot:
-            candidate = await db.ensure_user(
-                src.id, src.username, src.first_name)
-            if not _deposit_proof_strong(msg.text, msg, candidate):
-                return False
-            user = candidate
-    if _entries:
-        # Strict trigger rule (Saeed 2026-12-31): a transactions
-        # panel auto-charges ONLY when the source owner themselves
-        # triggered it (their typed deposit intent matches). If
-        # another player tapped «تراکنش های اخیر», credit NOBODY —
-        # not the tapper, not the source owner. The source owner
-        # can still claim by replying/forwarding the panel.
-        if user is None or not await _dep_intent_matches(
-                msg.chat_id, user["telegram_id"], amount):
-            return False
-    if user is not None and not _entries and _panel_owner_mismatch(
-            msg, int(user["telegram_id"])):
-        # Receipt (not panel) visibly replies to a different
-        # player than the payer it would credit. Credit nobody
-        # automatically. Panels are exempt: their source account
-        # already fixed the payer above, and an edited-in-place
-        # panel legitimately replies to its first owner.
-        return False
-    if user is not None and not _deposit_proof_strong(msg.text, msg, user):
-        return False
-    if user is not None and await db.is_banned(int(user["telegram_id"])):
-        return False
-    if user is None:
-        note = ("💰 رسید واریز رو دیدم ولی پرداخت‌کننده از روی رسید "
-                "مشخص نیست. پرداخت‌کننده پنل «تراکنش های اخیر» خودش "
-                "رو فوروارد کنه تا درجا شارژ بشه، یا روی همین رسید "
-                "ریپلای بزنه و بنویسه: ثبت تراکنش — برای تایید ادمین "
-                "فرستاده می‌شه.")
-        await msg.reply_text(note, entities=_ents(note))
-        return True
-    new_balance = await db.claim_deposit(
-        int(user["telegram_id"]), msg.chat_id, msg.message_id, amount,
-        tx_key=_deposit_tx_identity(msg.text, amount,
-                                    int(user["telegram_id"]))[0],
-        tx_limit=_deposit_tx_identity(msg.text, amount,
-                                      int(user["telegram_id"]))[1])
-    if new_balance is None:
-        if _entries:
-            # Saeed 2026-12-31: already charged and the source
-            # owner triggers «تراکنش های اخیر» again -> say so.
-            # Intent match above proves the owner triggered it;
-            # another player's tap never reaches here.
-            try:
-                await rds.get_redis().delete(
-                    f"dep_intent:{msg.chat_id}:{user['telegram_id']}")
-            except Exception:
-                pass
-            err = "⚠️ این تراکنش قبلاً ثبت و شارژ شده."
-            await msg.reply_text(err, entities=_ents(err))
-        return True  # already charged (manual claim beat us)
-    text = ("✅ واریزت درجا ثبت و شارژ شد 🪙\n"
-            f"💰 مبلغ واریز: {fmt(amount)} میو پوینت\n"
-            f"🪙 موجودی جدیدت: {fmt(new_balance)} میو پوینت")
-    await msg.reply_text(text, entities=_ents(text))
-    return True
+    if _is_transactions_panel_text(msg.text) or \
+            _parse_deposit_receipt(msg.text) is not None:
+        return True  # receipt/panel seen; credit only on forward
+    return False
 
 
 async def _claim_receipt_reply(update: Update,
                                context: ContextTypes.DEFAULT_TYPE) -> bool:
-    """Any player reply to a Meowie receipt charges instantly.
+    """Replying to a receipt/panel in the group NEVER credits.
 
-    Telegram bots cannot see other bots' messages, so the receipt
-    itself never reaches this bot — auto-charge on receipt arrival
-    is impossible (corrected 2026-12-14 ~22:53 Tehran). The first
-    player message that CAN trigger the charge is a reply to the
-    receipt, so ANY reply to a valid receipt (not only the exact
-    «ثبت تراکنش») claims it for the replier, payer-checked, once
-    per receipt. Already-claimed receipts fall through to normal
-    routing (e.g. «موجودی» still answers)."""
-    msg = update.message
-    if msg is None or not msg.text or msg.from_user is None \
-            or msg.from_user.is_bot:
-        return False
-    # SECURITY (audit 2026-12-18): this runs BEFORE the
-    # allowed-chat gate in on_text, so without this check a fake
-    # receipt in ANY group the casino bot was added to credited.
-    if not _allowed_chat(update):
-        return False
-    receipt = msg.reply_to_message
-    if receipt is None or not receipt.text \
-            or receipt.from_user is None \
-            or _from_own_bot(context, receipt.from_user) \
-            or not _is_bank_bot(receipt.from_user):
-        return False
-    if _other_destination_panel(receipt.text or receipt.caption or ""):
-        return True  # silent: destination is not the intermediary
-    amount = _parse_deposit_receipt(receipt.text or receipt.caption or "")
-    if amount is None or amount < settings.min_entry:
-        return False
-    user = await _ensure_user(update)
-    # Fail closed: ambiguous proof (no source account, no reply
-    # chain to the claimer) never auto-credits the first claimer;
-    # «ثبت تراکنش» on it routes to owner manual approval instead.
-    if user is None or await db.is_banned(int(user["telegram_id"])):
-        return False
-    # Actor must be the source owner themselves. An edited panel
-    # may still reply-chain to another player; that mismatch only
-    # blocks non-panel receipts, never the source owner's own
-    # reply claim (and proof below still requires source ==
-    # actor's registered account, so another player gets nothing).
-    if not _panel_entries(receipt.text or "") and \
-            _panel_owner_mismatch(receipt, int(user["telegram_id"])):
-        return False
-    if not _deposit_proof_strong(receipt.text or "", receipt, user):
-        return False
-    new_balance = await db.claim_deposit(
-        int(user["telegram_id"]), msg.chat_id, receipt.message_id, amount,
-        tx_key=_deposit_tx_identity(receipt.text or "", amount,
-                                    int(user["telegram_id"]))[0],
-        tx_limit=_deposit_tx_identity(receipt.text or "", amount,
-                                      int(user["telegram_id"]))[1])
-    if new_balance is None:
-        if _panel_entries(receipt.text or ""):
-            # Saeed 2026-12-31: replying again on an already
-            # charged «تراکنش های اخیر» panel says so (proof
-            # above already fixed actor = source owner).
-            err = "⚠️ این تراکنش قبلاً ثبت و شارژ شده."
-            await msg.reply_text(err, entities=_ents(err))
-            return True
-        return False
-    text = ("✅ واریزت درجا ثبت و شارژ شد 🪙\n"
-            f"💰 مبلغ واریز: {fmt(amount)} میو پوینت\n"
-            f"🪙 موجودی جدیدت: {fmt(new_balance)} میو پوینت")
-    await msg.reply_text(text, entities=_ents(text))
-    return True
+    Saeed 2026-12-31: only forwarding the «تراکنش های اخیر»
+    panel credits automatically. A reply falls through to normal
+    routing: «ثبت تراکنش» goes to register_tx_cmd (owner manual
+    approval), «موجودی» still answers, and so on."""
+    return False
 
 
 async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """`ثبت تراکنش` — claim a Meowie deposit by replying to its receipt.
+    """`ثبت تراکنش` — manual-review request, never auto-credit.
 
-    Reply to Meowie's successful card-to-card receipt (destination =
-    the intermediary account) and the amount is credited to the
-    player's casino balance, once per receipt (db.claim_deposit).
-    Without a valid receipt reply, keep the original 12:18-screenshot
-    text and tell the player what to reply to.
+    Saeed 2026-12-31: only forwarding the «تراکنش های اخیر»
+    panel credits automatically. «ثبت تراکنش» replied on the
+    forwarded panel (treasury guide step 6 fallback) only sends
+    the request to the owner; it credits solely on his explicit
+    approval, and an already-credited transfer answers
+    «⚠️ این تراکنش قبلاً ثبت و شارژ شده.» instead.
     """
     user = await _ensure_user(update)
     msg = update.message
@@ -2667,10 +2609,16 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             receipt.text or receipt.caption or ""):
         return  # silent: destination is not the intermediary
     amount = None
-    if (receipt is not None and (receipt.text or receipt.caption)
-            and receipt.from_user is not None
-            and not _from_own_bot(context, receipt.from_user)
-            and _is_bank_bot(receipt.from_user)):
+    _fwd_sender = _forward_sender(receipt) if receipt is not None else None
+    _receipt_is_bank = receipt is not None and (
+        (receipt.from_user is not None
+         and not _from_own_bot(context, receipt.from_user)
+         and _is_bank_bot(receipt.from_user))
+        or (_fwd_sender is not None
+            and not _from_own_bot(context, _fwd_sender)
+            and _is_bank_bot(_fwd_sender)))
+    if receipt is not None and (receipt.text or receipt.caption) \
+            and _receipt_is_bank:
         amount = _parse_deposit_receipt(receipt.text or receipt.caption or "")
     if amount is None and receipt is not None:
         # Intent amount alone is NEVER proof of payment (Saeed test,
@@ -2721,32 +2669,18 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
                 return
             if _intent and int(_intent) >= settings.min_entry:
                 _amt = int(_intent)
-                new_balance = await db.claim_deposit(
-                    int(user["telegram_id"]), msg.chat_id,
-                    receipt.message_id, _amt,
-                    tx_key=_deposit_tx_identity(
-                        receipt.text or receipt.caption or "", _amt,
-                        int(user["telegram_id"]))[0],
-                    tx_limit=_deposit_tx_identity(
-                        receipt.text or receipt.caption or "", _amt,
-                        int(user["telegram_id"]))[1])
-                await rds.get_redis().delete(
-                    f"dep_intent:{msg.chat_id}:{user['telegram_id']}")
-                if new_balance is None:
-                    # This panel message was already claimed once
-                    # (db.claim_deposit is unique per chat+message).
-                    # Falling through to the manual owner-approval
-                    # path here would let the same panel credit a
-                    # second time on approval — stop instead
-                    # (audit 2026-12-15, Saeed kept seeing the
-                    # manual «درخواست برای ادمین» message).
+                _panel_text2 = receipt.text or receipt.caption or ""
+                if await _tx_already_claimed(_panel_text2, _amt, user):
                     err = "⚠️ این تراکنش قبلاً ثبت و شارژ شده."
                     await msg.reply_text(err, entities=_ents(err))
                     return
-                ok = ("✅ واریزت خودکار ثبت و شارژ شد 🪙\n"
-                      f"💰 مبلغ واریز: {fmt(_amt)} میو پوینت\n"
-                      f"🪙 موجودی جدیدت: {fmt(new_balance)} میو پوینت")
-                await msg.reply_text(ok, entities=_ents(ok))
+                await rds.get_redis().delete(
+                    f"dep_intent:{msg.chat_id}:{user['telegram_id']}")
+                await _manual_deposit_request(
+                    update, context, user, _amt, receipt,
+                    tx_keys=_deposit_tx_identities(
+                        _panel_text2, _amt, int(user["telegram_id"]),
+                        user.get("bank_account")))
                 return
     if amount is None:
         # Manual claim «ثبت تراکنش 8m» -> owner approval in PV.
@@ -2797,8 +2731,9 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
                        .replace("\n", " ") + "…»")
         err = (f"❌ شارژی انجام نشد: {why}.{snippet}\n"
                "دوباره بنویس: بانک میویی، روی «تراکنش های اخیر» بزن "
-               "و روی پنلش ریپلای بزن: ثبت تراکنش؛ "
-               "مبلغ رو خودم می‌خونم و درجا خودکار شارژ می‌شی.\n"
+               "و پنلش رو توی همین گروه فوروارد کن تا درجا "
+               "شارژ بشی. اگه شارژ نشدی روی پنل فورواردشده "
+               "ریپلای بزن: ثبت تراکنش تا ادمین بررسی کنه.\n"
                "اگه باز نشد، مبلغ رو هم بنویس، برای مثال: \u200fثبت تراکنش 10م، \u200fثبت تراکنش 10m، \u200fثبت تراکنش 10b")
         await msg.reply_text(err, entities=_ents(err))
         return
@@ -2826,28 +2761,20 @@ async def register_tx_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             "ثبتش کنه. اگه شماره حسابت رو ثبت نکردی، اول از «بانک» ⬅️ "
             "«تغییر شماره حساب» ثبتش کن."))
         return
-    if not _deposit_proof_strong(receipt.text or receipt.caption or "",
-                                 receipt, user):
-        # Readable amount, ambiguous payer: owner manual approval,
-        # never first-claimer auto-credit (final audit 2026-12-18).
-        await _manual_deposit_request(update, context, user, amount, receipt)
+    _receipt_text = receipt.text or receipt.caption or ""
+    if await _tx_already_claimed(_receipt_text, amount, user):
+        err = "⚠️ این تراکنش قبلاً ثبت و شارژ شده."
+        await msg.reply_text(err, entities=_ents(err))
         return
-    new_balance = await db.claim_deposit(
-        int(user["telegram_id"]), msg.chat_id, receipt.message_id, amount,
-        tx_key=_deposit_tx_identity(receipt.text or receipt.caption or "",
-                                    amount, int(user["telegram_id"]))[0],
-        tx_limit=_deposit_tx_identity(receipt.text or receipt.caption or "",
-                                      amount, int(user["telegram_id"]))[1])
-    if new_balance is None:
-        await msg.reply_text("⚠️ این تراکنش قبلاً ثبت و شارژ شده.", entities=_ents("⚠️ این تراکنش قبلاً ثبت و شارژ شده."))
-        return
-    await msg.reply_text(
-        "✅ واریزت ثبت و شارژ شد 🪙\n"
-        f"💰 مبلغ واریز: {fmt(amount)} میو پوینت\n"
-        f"🪙 موجودی جدیدت: {fmt(new_balance)} میو پوینت"
-    , entities=_ents("✅ واریزت ثبت و شارژ شد 🪙\n"
-        f"💰 مبلغ واریز: {fmt(amount)} میو پوینت\n"
-        f"🪙 موجودی جدیدت: {fmt(new_balance)} میو پوینت"))
+    # Strong or ambiguous proof alike: «ثبت تراکنش» never credits
+    # by itself (Saeed 2026-12-31, forward-only charging); the
+    # owner approves in PV and approval records the claim.
+    await _manual_deposit_request(
+        update, context, user, amount, receipt,
+        tx_keys=_deposit_tx_identities(
+            _receipt_text, amount, int(user["telegram_id"]),
+            user.get("bank_account")))
+    return
 
 
 def _account_from_panel(panel_text: str) -> str | None:
@@ -4797,10 +4724,9 @@ async def _forwarded_panel_claim(update: Update,
     if msg is None or not msg.text or msg.from_user is None \
             or msg.from_user.is_bot:
         return False
-    origin = getattr(msg, "forward_origin", None)
-    sender = getattr(origin, "sender_user", None) if origin else None
-    if sender is None:
-        sender = getattr(msg, "forward_from", None)
+    if not _chat_is_allowed(msg.chat_id):
+        return False  # forward-credit only in Saeed's group
+    sender = _forward_sender(msg)
     # Only a panel forwarded FROM a bot counts — a hand-typed or
     # copied panel has no bot origin. When BANK_BOT_USERNAME is set,
     # it must be exactly the Meowie bank bot (Saeed, 2026-12-15:
@@ -4844,11 +4770,11 @@ async def _forwarded_panel_claim(update: Update,
                "بزن و بنویس: ثبت حساب — بعد پنل تراکنش‌ها رو فوروارد کن.")
         await msg.reply_text(err, entities=_ents(err))
         return True
-    key, limit = _deposit_tx_identity(msg.text, amount,
-                                      int(user["telegram_id"]))
     new_balance = await db.claim_deposit(
         int(user["telegram_id"]), msg.chat_id, msg.message_id, amount,
-        tx_key=key, tx_limit=limit)
+        tx_keys=_deposit_tx_identities(
+            msg.text, amount, int(user["telegram_id"]),
+            user.get("bank_account")))
     if new_balance is None:
         err = "⚠️ این تراکنش قبلاً ثبت و شارژ شده."
         await msg.reply_text(err, entities=_ents(err))

@@ -65,11 +65,10 @@ SAEED_PANEL = """💳 شماره حساب : 334455667788
 
 
 class ExactScreenshotScenario(unittest.IsolatedAsyncioTestCase):
-    async def test_charge_goes_to_source_owner_not_panel_owner(self):
-        # Saeed (111, account 334455667788) typed «5m 445566778899»;
-        # Meowie edited Mmd's panel (reply chain = Mmd 222, account
-        # 100030009000) into Saeed's transactions. Credit must go
-        # to Saeed, never Mmd.
+    async def test_in_group_panel_credits_nobody(self):
+        # Saeed 2026-12-31: only forwarding the panel credits.
+        # The in-group edited panel (reply chain = Mmd) credits
+        # neither Saeed nor Mmd by itself.
         import app.handlers as h
         users = {"334455667788": {"telegram_id": 111,
                                   "bank_account": "334455667788"},
@@ -85,7 +84,7 @@ class ExactScreenshotScenario(unittest.IsolatedAsyncioTestCase):
                     "bank_account": "100030009000"}
 
         async def claim(uid, chat, mid, amount, tx_key=None,
-                        tx_limit=1):
+                        tx_limit=1, tx_keys=None):
             credited["uid"] = uid
             credited["amount"] = amount
             return 107_200_001
@@ -128,8 +127,9 @@ class ExactScreenshotScenario(unittest.IsolatedAsyncioTestCase):
             (h.db.find_user_by_payer, h.db.ensure_user,
              h.db.claim_deposit, h.db.is_banned,
              h._chat_is_allowed, h._dep_intent_matches) = orig
-        self.assertTrue(ok)
-        self.assertEqual(credited, {"uid": 111, "amount": 5_000_000})
+        self.assertTrue(ok)  # handled silently
+        self.assertEqual(credited, {})
+        self.assertEqual(replies, [])
 
 
 OTHER_DEST_PANEL = SAEED_PANEL.replace("445566778899", "777788889999")
@@ -153,7 +153,7 @@ class StrictTriggerAndDestination(unittest.IsolatedAsyncioTestCase):
             return users.get(payer.get("account"))
 
         async def claim(uid, chat, mid, amount, tx_key=None,
-                        tx_limit=1):
+                        tx_limit=1, tx_keys=None):
             credited["uid"] = uid
             return claim_result
 
@@ -195,9 +195,9 @@ class StrictTriggerAndDestination(unittest.IsolatedAsyncioTestCase):
         return ok, credited
 
     async def test_other_trigger_credits_nobody_auto(self):
-        # No intent from source owner 111 (another player tapped).
+        # In-group panel never credits, whoever tapped it.
         ok, credited = await self._auto(SAEED_PANEL, intent_uid=None)
-        self.assertFalse(ok)
+        self.assertTrue(ok)
         self.assertEqual(credited, {})
 
     async def test_other_destination_credits_nobody_auto(self):
@@ -224,7 +224,7 @@ class StrictTriggerAndDestination(unittest.IsolatedAsyncioTestCase):
                     "bank_account": actor_account}
 
         async def claim(uid, chat, mid, amount, tx_key=None,
-                        tx_limit=1):
+                        tx_limit=1, tx_keys=None):
             credited["uid"] = uid
             credited["amount"] = amount
             return claim_result
@@ -264,12 +264,13 @@ class StrictTriggerAndDestination(unittest.IsolatedAsyncioTestCase):
              h._allowed_chat) = orig
         return ok, credited
 
-    async def test_source_owner_reply_chain_other_credits(self):
+    async def test_source_owner_reply_credits_nobody(self):
+        # Replying on the in-group panel never credits; only
+        # forwarding it does. Falls through to normal routing.
         ok, credited = await self._reply_claim(
             SAEED_PANEL, 111, "334455667788")
-        self.assertTrue(ok)
-        self.assertEqual(credited, {"uid": 111,
-                                    "amount": 5_000_000})
+        self.assertFalse(ok)
+        self.assertEqual(credited, {})
 
     async def test_other_player_reply_credits_nobody(self):
         ok, credited = await self._reply_claim(
@@ -280,7 +281,7 @@ class StrictTriggerAndDestination(unittest.IsolatedAsyncioTestCase):
     async def test_other_destination_reply_credits_nobody(self):
         ok, credited = await self._reply_claim(
             OTHER_DEST_PANEL, 111, "334455667788")
-        self.assertTrue(ok)  # handled silently, no reply
+        self.assertFalse(ok)  # no credit; ثبت تراکنش stays silent
         self.assertEqual(credited, {})
         self.assertEqual(self.replies, [])
 
@@ -293,7 +294,7 @@ class StrictTriggerAndDestination(unittest.IsolatedAsyncioTestCase):
                     "bank_account": actor_account}
 
         async def claim(uid, chat, mid, amount, tx_key=None,
-                        tx_limit=1):
+                        tx_limit=1, tx_keys=None):
             credited["uid"] = uid
             return claim_result
 
@@ -349,21 +350,24 @@ DUP = "⚠️ این تراکنش قبلاً ثبت و شارژ شده."
 
 
 class DuplicatePanelChargeMessage(StrictTriggerAndDestination):
-    """Saeed 2026-12-31: already charged, trying again from
-    «تراکنش های اخیر» must say the duplicate message in every
-    path (auto / reply / forward)."""
+    """Saeed 2026-12-31: only forwarding credits, so the
+    duplicate message belongs to the forward path (and to
+    «ثبت تراکنش» manual requests); in-group panel/reply paths
+    credit nobody and stay silent."""
 
-    async def test_duplicate_auto_says_already_charged(self):
-        ok, _ = await self._auto(SAEED_PANEL, intent_uid=111,
-                                 claim_result=None)
+    async def test_duplicate_auto_silent_no_credit(self):
+        ok, credited = await self._auto(SAEED_PANEL, intent_uid=111,
+                                        claim_result=None)
         self.assertTrue(ok)
-        self.assertEqual(self.replies, [DUP])
+        self.assertEqual(credited, {})
+        self.assertEqual(self.replies, [])
 
-    async def test_duplicate_reply_says_already_charged(self):
-        ok, _ = await self._reply_claim(
+    async def test_duplicate_reply_no_credit(self):
+        ok, credited = await self._reply_claim(
             SAEED_PANEL, 111, "334455667788", claim_result=None)
-        self.assertTrue(ok)
-        self.assertEqual(self.replies, [DUP])
+        self.assertFalse(ok)
+        self.assertEqual(credited, {})
+        self.assertEqual(self.replies, [])
 
     async def test_duplicate_forward_says_already_charged(self):
         ok, _ = await self._forward(
@@ -374,6 +378,6 @@ class DuplicatePanelChargeMessage(StrictTriggerAndDestination):
     async def test_duplicate_other_trigger_stays_silent_auto(self):
         ok, credited = await self._auto(SAEED_PANEL, intent_uid=None,
                                         claim_result=None)
-        self.assertFalse(ok)
+        self.assertTrue(ok)
         self.assertEqual(credited, {})
         self.assertEqual(self.replies, [])
